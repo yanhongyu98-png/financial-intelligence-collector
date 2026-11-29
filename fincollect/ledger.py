@@ -2,6 +2,7 @@
 import argparse
 import json
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -158,6 +159,8 @@ def context(db):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path(".data/research.sqlite3"))
     sub = parser.add_subparsers(dest="command", required=True)

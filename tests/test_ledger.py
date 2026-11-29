@@ -1,4 +1,8 @@
 import tempfile
+import json
+import os
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +47,15 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ledger.ingest(self.db, {"predictions": [self.pred("new")], "assessments": [self.assessment("missing", "correct")]})
         self.assertEqual(ledger.records(self.db, "predictions"), [])
+
+    def test_cli_json_is_utf8_with_legacy_output_encoding(self):
+        ledger.ingest(self.db, {"predictions": [dict(self.pred("unicode", 2), institution="中文测试") ]})
+        result = subprocess.run(
+            [sys.executable, "-m", "fincollect.ledger", "--db", str(Path(self.temp.name) / "research.db"), "stats"],
+            env={**os.environ, "PYTHONIOENCODING": "ascii"}, capture_output=True, check=True,
+        )
+        stats = json.loads(result.stdout.decode("utf-8"))
+        self.assertEqual(stats[0]["institution"], "中文测试")
 
     def test_correction_retains_original(self):
         ledger.ingest(self.db, {"predictions": [self.pred("p")], "assessments": [self.assessment("p", "incorrect")]})
