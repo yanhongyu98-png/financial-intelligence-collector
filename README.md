@@ -1,0 +1,119 @@
+# Financial Intelligence Collector
+
+可在 Linux / Windows 上运行的金融研究资料采集工具，Python 3.11+，**运行时只用标准库，无需账号、API 密钥或模型服务**。
+
+本工具负责发现、留存和导出公开资料索引。分析者读取输出、检查原文后，再形成晨报、机构共识和影响评分。仓库附带可单独使用的机构预测台账。
+
+## 当前能做什么
+
+- RSS / Atom 增量采集，普通 HTML 链接巡检，官方 sitemap 监测。
+- 专门处理橡树资本公开页面内嵌的 `data-items` 文章列表，无需执行网页脚本。
+- 摩根大通精选页与官方 US English sitemap 双通道；动态列表未做浏览器模拟，站点地图可能有延迟。
+- URL 规范化、来源内去重、首次基线、后续新增/更新、历史版本、发现事件游标。
+- SQLite 持久化、ETag / Last-Modified、超时、有限重试、请求间隔、robots.txt 检查、验证 TLS。
+- 一个来源失败不阻断其他来源；空列表、网络错误、robots 限制与“没有变化”分别报告。
+- JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
+- 预测台账保留原始记录，到期再评分；待验证和无法评分的预测不算入命中率，历史回填和前瞻记录分开统计。
+
+**未实现**：自动下载/解析完整 PDF、登录/付费研报、通用 JavaScript 浏览器爬取、语义共识聚类、自动投资建议、邮件/微信推送。所有原文仍需由下游分析者核实。
+
+## 立即运行
+
+```bash
+python3 --version                     # 3.11 或更高
+python3 -m unittest discover -s tests -v
+python3 -m fincollect sources         # 只验证配置，不联网
+python3 -m fincollect collect --out .data/latest
+```
+
+Windows 将 `python3` 换成 `python`。在仓库根目录执行，不要求 `pip install`；若需要命令行入口，可以 `python3 -m pip install .` 后使用 `fincollect`。
+
+只检查你提到的两个来源：
+
+```bash
+python3 -m fincollect collect \
+  --source oaktree-memos \
+  --source jpmorgan-featured \
+  --source jpmorgan-sitemap \
+  --enrich 3 --out .data/latest
+```
+
+`--enrich 3` 最多额外访问三篇文章，补取 HTML 元数据，不下载 PDF。运行结果中 `article_metadata` 和原来的列表信息分开保留；补取失败不抹去已发现的链接。
+
+输出：
+
+| 文件 | 用途 |
+|---|---|
+| `.data/latest/report.json` | 一次运行的完整状态、来源覆盖与变更条目 |
+| `.data/latest/items.jsonl` | 一行一条发现，适合交给另一环境/模型处理 |
+| `.data/latest/report.md` | 人类可读的采集简报，不是投资分析报告 |
+| `.data/collector.sqlite3` | 持久发现状态、历史版本、事件与运行记录 |
+
+**保留数据库才能持续去重。** 第一次运行标为 `baseline`；这表示首次看到，绝不等于今天发布。以后才产生 `new` / `updated`。同一 URL 出现在两个来源时保留两条来源记录，`id` 相同可供下游跨来源归并，不能当成两份独立证据。
+
+返回码：`0` 全部成功；`2` 部分来源失败但已保留其他结果；`3` 全部来源失败；`1` 参数/配置/本地执行错误。
+
+## 当前配置来源
+
+| ID | 来源与覆盖 |
+|---|---|
+| `fed-press` | 美联储公告 RSS |
+| `ecb-press` | 欧洲央行公告 RSS |
+| `boj-news` | 日本央行英文更新 RSS |
+| `nvidia-news` | NVIDIA 官方新闻及财务公告 RSS |
+| `oaktree-memos` | Howard Marks 备忘录文章/PDF 索引，排除音频副本 |
+| `jpmorgan-featured` | 摩根大通页面上静态精选文章 |
+| `jpmorgan-sitemap` | 摩根大通官方站点地图中的研究/展望文章 |
+| `gold-research` | 世界黄金协会研究列表 |
+| `a16z-content` | a16z 文章和播客列表 |
+| `sec-press` | SEC 新闻 RSS，若 robots 或访问受限会报错 |
+| `bis-research` | BIS / FSI 研究出版物 RSS |
+
+来源配置在 [`config/sources.json`](config/sources.json)。这11个入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。
+
+本站地图标题可能从 URL 推断（`title_source=url_slug`），`modified_at` 是修改时间，不是发布日期。没有可靠发布日期时 `published_at=null`，不使用首次发现时间代替。
+
+已验证情况见 [`docs/VALIDATION.md`](docs/VALIDATION.md)。来源随时可能改版、改变 TLS 或限流，运行报告是判断本次可用性的依据。
+
+## 交给另一边审查和接入
+
+先阅读 [`docs/SECURITY.md`](docs/SECURITY.md) 和 [`docs/ANALYST_HANDOFF.md`](docs/ANALYST_HANDOFF.md)，再运行离线测试。另一边可以直接使用整个代码压缩包，或者 clone 此仓库。私有仓库需要对应读取权限；不要把访问令牌贴在对话里。
+
+```bash
+# 离线查看上次运行
+python3 -m fincollect status
+# 重新生成上次报告（不联网）
+python3 -m fincollect export --out .data/reexport
+# 按事件游标提取，包含运行中断前已入库的发现
+python3 -m fincollect events --after 0 > discoveries.jsonl
+```
+
+分析者确认可评分预测后才写入独立研究台账：
+
+```bash
+python3 -m fincollect.ledger init
+python3 -m fincollect.ledger ingest reviewed-bundle.json
+python3 -m fincollect.ledger context
+python3 -m fincollect.ledger stats
+```
+
+两类数据库分开：`collector.sqlite3` 存原始采集元数据，`research.sqlite3` 存分析者审查后的情报、预测、趋势、机会风险。采集器不会自行把文章标题猜成预测。
+
+## Linux 定时运行与 GitHub Actions
+
+详见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。支持常开服务器 cron、Docker 持久卷以及 GitHub Actions 的手动运行；Actions 日程模板预设日本时间08:00，需显式设置仓库变量 `ENABLE_SCHEDULE=true` 才运行计划采集，方便先审查再启用。
+
+Actions 的数据库快照保存在有期限的 artifact，**不应作为长期预测台账的唯一备份**。长期使用建议在下游 Linux 环境固定保存 `.data/` 并定期备份。Actions 产出在 GitHub，不会自动向 ChatGPT 对话发送晨报。
+
+## 添加来源
+
+复制同类型源，给唯一 `id`、名称、类别、HTTPS `url`；`kind` 选 `feed`、`sitemap`、`html` 或 `oaktree`。HTML 使用 `include_url` / `exclude_url` 正则及可选 `link_class` 精确过滤，避免把导航菜单当文章。先单源试跑并核查输出，再纳入日程。
+
+默认只接受源站同域的文章 URL；确有公开 CDN/PDF 链接时在 `allowed_hosts` 显式列出。配置是可信维护者输入，不能允许不可信网页修改配置。修改源配置会清除该源的 HTTP 条件缓存并重新建立覆盖基线。
+
+## 后续迭代
+
+1. 增加机构适配器、财报 IR 和更多风投源，并补录每家机构的覆盖边界。
+2. 对页面零匹配、标题质量退化、长期未更新做趋势告警。
+3. 加入经审查的 PDF 解析和语义主题归并，保留引用证据。
+4. 根据实际运行环境连接长期云存储与用户指定的晨报交付方式。

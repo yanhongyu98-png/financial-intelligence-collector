@@ -1,0 +1,77 @@
+name: Collect public research
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 23 * * *' # 08:00 Asia/Tokyo; GitHub may start late.
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: collector-state
+  cancel-in-progress: false
+jobs:
+  collect:
+    # Scheduling is opt-in. Manual runs work before integration with an analyst.
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_SCHEDULE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Restore last discovery database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .data
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=collector-state&per_page=100" --jq "[.artifacts[] | select(.expired == false and .workflow_run.id != $GITHUB_RUN_ID and .workflow_run.head_branch == \"main\")] | sort_by(.created_at) | last | .workflow_run.id // empty")
+          if [ -n "$previous" ]; then
+            gh run download "$previous" --name collector-state --dir .data
+            test -s .data/collector.sqlite3
+            python -c "import sqlite3; d=sqlite3.connect('.data/collector.sqlite3'); assert d.execute('PRAGMA quick_check').fetchone()[0]=='ok'; d.close()"
+          else
+            echo '::warning::No retained state snapshot. This run establishes a baseline; first-seen items are not necessarily newly published.'
+          fi
+      - name: Collect and retain partial results
+        id: collect
+        shell: bash
+        run: |
+          set +e
+          python -m fincollect collect --out .data/latest --timeout 20 --retries 1 --enrich 3
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 2 ]; then
+            echo '::warning::Some sources failed. See source-by-source report.'
+          fi
+          exit 0
+      - name: Show report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f .data/latest/report.md ]; then cat .data/latest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Save state snapshot
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: collector-state
+          path: .data/collector.sqlite3
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Save report for downstream review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: research-discovery
+          path: .data/latest/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Fail on total failure
+        if: steps.collect.outputs.exit_code != '0' && steps.collect.outputs.exit_code != '2'
+        run: exit 1
