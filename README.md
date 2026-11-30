@@ -6,6 +6,8 @@
 
 本工具负责发现、留存和导出公开资料索引。分析者读取输出、检查原文后，再形成晨报、机构共识和影响评分。仓库附带可单独使用的机构预测台账。
 
+**当前分工：本仓库维护采集工具及接入接口；每天日本时间08:00的调用、分析和晨报交付由用户指定的另一 AI 负责。** 接入方先看 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。
+
 ## 当前能做什么
 
 - RSS / Atom 增量采集，普通 HTML 链接巡检，官方 sitemap 监测。
@@ -13,6 +15,7 @@
 - 摩根大通精选页与官方 US English sitemap 双通道；动态列表未做浏览器模拟，站点地图可能有延迟。
 - URL 规范化、来源内去重、首次基线、后续新增/更新、历史版本、发现事件游标。
 - SQLite 持久化、ETag / Last-Modified、超时、有限重试、请求间隔、robots.txt 检查、验证 TLS。
+- 离线来源健康检查、仅重试失败来源、事件分页与固定游标、经完整性校验的数据库备份/恢复。
 - 一个来源失败不阻断其他来源；空列表、网络错误、robots 限制与“没有变化”分别报告。
 - JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
 - 预测台账保留原始记录，到期再评分；待验证和无法评分的预测不算入命中率，历史回填和前瞻记录分开统计。
@@ -54,6 +57,20 @@ python3 -m fincollect collect \
 **保留数据库才能持续去重。** 第一次运行标为 `baseline`；这表示首次看到，绝不等于今天发布。以后才产生 `new` / `updated`。同一 URL 出现在两个来源时保留两条来源记录，`id` 相同可供下游跨来源归并，不能当成两份独立证据。
 
 返回码：`0` 全部成功；`2` 部分来源失败但已保留其他结果；`3` 全部来源失败；`1` 参数/配置/本地执行错误。
+
+以上是 `collect` 的返回码。`health` 返回 `0` 表示健康、`2` 表示有来源需要处理；命令参数及各命令输出约定见[接入说明](docs/INTEGRATION.md)。
+
+## 维护与失败恢复
+
+```bash
+python3 -m fincollect health --stale-hours 36
+python3 -m fincollect collect --retry-failed --out .data/retry
+python3 -m fincollect backup --out .data/backups/collector-unique-name.sqlite3
+# 恢复到新路径，核对结果后让调用方切换 --db；不覆盖当前数据库。
+python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/collector-unique-name.sqlite3
+```
+
+健康检查报告最新失败、距上次成功检查的时间、配置是否需要新基线以及事件游标；不会因为机构长期没有发文章就判定它故障。重试只选各来源最近一次已记录的失败，没有失败时返回 `nothing_to_retry`，不访问网络。恢复后的去重历史和事件编号保留。备份文件名必须唯一，恢复目标必须不存在。
 
 ## 当前配置来源
 

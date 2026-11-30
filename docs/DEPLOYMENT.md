@@ -1,5 +1,7 @@
 # 部署与定时
 
+用户已将08:00定时调用和晨报交付交给另一 AI。本文的 cron、Actions 是可选部署参考；维护此工具不会自动启用它们。执行端日常接入以 [INTEGRATION.md](INTEGRATION.md) 为准。
+
 ## 已有 Linux 环境
 
 Python3.11+。从仓库根目录运行 `python3 -m fincollect collect --out .data/latest` 即可，不要求安装依赖。把整个目录交给下游审查后，可用其现成定时器执行；数据库需位于持久磁盘。
@@ -10,7 +12,7 @@ Python3.11+。从仓库根目录运行 `python3 -m fincollect collect --out .dat
 0 23 * * * cd /opt/financial-intelligence-collector && python3 -m fincollect collect --out .data/latest >> .data/cron.log 2>&1
 ```
 
-任务完成后由下游分析者读取 JSONL；若希望08:00前拿到分析报告，需要另把采集安排到更早时段。日志需轮转，SQLite需备份。可用 SQLite backup API 在运行间隙备份，不复制正在写入的文件。
+任务完成后由下游分析者读取 JSONL；若希望08:00前拿到分析报告，需要另把采集安排到更早时段。日志需轮转，SQLite需备份。使用 `python3 -m fincollect backup --out /persistent/backups/unique-name.sqlite3` 创建经过校验的快照；不要直接复制正在写入的数据库文件。
 
 ## Docker
 
