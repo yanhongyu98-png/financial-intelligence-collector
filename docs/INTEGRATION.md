@@ -48,7 +48,38 @@ v0.2.2 起，正文按最多64KiB分段读取，单响应上限仍为5MB。读�
 
 没有 Content-Length 且不是 chunked 的响应只能以连接结束判断完成，工具无法仅靠传输层识别这种响应是否被提前截断。
 
-如果沙箱 DNS 将域名映射到 `198.18.48.x` 等非公网地址，当前公网检查仍会拒绝，即使执行端称其为代理合成地址。目前没有跳过地址校验的参数；此模式需要单独适配。正文读取修复不代表已解决代理 DNS，也不代表已在每一种执行端沙箱中验证。
+v0.2.3 起默认请求 gzip；服务器返回 identity/无编码也可正常读取。压缩传输字节和解压后字节分别限制为5MB；Content-Length 对照传输字节，gzip CRC/结束标记另行验证。压缩流截断、损坏会重试，超限或不支持的 Content-Encoding 明确失败。正文已解码，响应头仍是原始头，不要根据头再次解压 `Response.body`。304 即使附带 gzip/长度头也不解压。只用 Python 标准库，无 requests 兜底。
+
+### 代理 DNS
+
+如果执行环境将公网域名映射到 fake-IP 池，应由执行端明确确认代理可信，再指定实际网段：
+
+```bash
+python3 -m fincollect collect --fake-ip-cidr 198.18.0.0/15 --retries 2
+python3 -m fincollect collect --retry-failed --fake-ip-cidr 198.18.0.0/15 --retries 2
+```
+
+`--fake-ip-cidr` 可重复，默认空，只允许 `198.18.0.0/15` 或其子网；若实际只用 `198.18.48.0/24`，可缩小到该池。CIDR 必须是规范网络地址，不能填写 `0.0.0.0/0`、私网、回环或 IPv6 段。该段是 [IANA 登记的非全球可达基准测试地址](https://www.iana.org/assignments/iana-ipv4-special-registry/)，并非公网；指定参数表示执行端信任其代理映射，不是把该段重新定义为公网。
+
+额外放行只适用于 HTTPS 域名解析结果；HTTP 域名、直接 IP URL 及任意一个落在未许可非公网段的 DNS 答案仍被拒绝。TLS、robots、来源域名过滤和重定向限制继续执行。拒绝信息包含主机及解析地址，方便诊断；程序不能验证代理后的真实目的地址。此配置不写入 sources.json/数据库，执行端每次 `collect`（包括失败重试）均需传入；`health`、`events`、`backup` 无需传入。`scripts/run-daily.sh` 可转发同样的参数，既有调度时间无需变化。
+
+### 从带本地 http.py 补丁的副本迁移
+
+先保存旧工作区和补丁，备份现有数据库及下游游标。可从 `origin/main` 创建独立干净 worktree 试跑，避免直接 pull 覆盖或冲突：
+
+```bash
+git fetch origin
+git worktree add --detach ../fincollect-upstream-check origin/main
+cd ../fincollect-upstream-check
+python3 -m unittest discover -s tests -v
+python3 -m fincollect --db .data/proxy-check.sqlite3 collect \
+  --source oaktree-memos --source jpmorgan-sitemap --source bis-research \
+  --fake-ip-cidr 198.18.0.0/15 --retries 2
+```
+
+上述目录名须选未占用的位置；这是隔离测试数据库，首次条目为 baseline，不能接入生产消费游标。检查三个来源的状态和原始错误，再用同一测试库重跑检查重复发现；文章数量会随网站更新变化，不应硬编码为验收条件。确认通过后，让执行端已有桥接命令调用干净版本并显式指定原有生产数据库的绝对路径，保留原有流标识与游标，同一时刻仅运行一个生产采集进程。原补丁保留到复测和切换成功后，禁止用删库或重建游标解决升级问题。
+
+我们已审查执行端提供的 diff，但上游测试及其他网络实测不能替代 Muse 沙箱复测。如果仍截断，记录新版提交号、失败源和完整错误交回维护，不将不完整内容算成功。移除本地 requests 兜底后是否稳定，须以该环境实测为准。
 
 ## 用事件游标接续，避免中断丢失发现
 

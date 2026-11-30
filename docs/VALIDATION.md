@@ -1,5 +1,13 @@
 # 实测记录
 
+## v0.2.3 fake-IP 与 gzip（2026-11-30）
+
+- 已审查 Muse 提供的原始 diff（基于 d5d18f0）。v0.2.2 已处理正文读取重试；本版增加默认关闭的 `--fake-ip-cidr`，仅信任显式配置的基准测试地址池，并用标准库实现有大小上限与完整性校验的 gzip 读取。没有引入 requests 兜底。
+- 本机 Windows/Python3.11：71项测试通过。新增18项覆盖代理池默认拒绝/显式许可/范围约束、私网混合 DNS 答案拒绝、HTTPS 和域名限制、robots/重定向/TLS 保留、CLI 参数传递、gzip 截断/CRC/deflate 错误重试、传输与解压双重大小限制、多个 gzip member、304 和失败时不入库。
+- 使用独立数据库实测橡树、摩根大通 sitemap、BIS：全部 HTTP200，分别37、91、20条基线，共148条；随后带 fake-IP 参数在同一本机测试库复跑，三源均返回304，baseline/new/updated均为0。该参数没有改变来源指纹。既有数据库和研究台账未改动。
+- 另检查橡树的实际 gzip 响应：HTTP200、Content-Encoding=gzip，完整解码为980,301字节，包含 data-items。该结果来自维护端网络，不能替代 Muse 的代理沙箱复测。
+- CI 增加 Python3.12（执行端报告使用3.12.3），矩阵为 Linux/Windows × 3.11/3.12/3.13；结果见对应 PR/Actions。fake-IP DNS 在离线测试中模拟，尚未直接进入 Muse VM 验证。迁移和复测方法见 INTEGRATION.md。
+
 ## v0.2.2 正文读取恢复（2026-11-30）
 
 - 本机 Windows、Python3.11：53项测试通过。新增13项使用标准库 HTTPResponse 与内存传输测试 HTTP 分块短读、断连重试、Content-Length 截断、读取超时、响应大小上限、304、robots 策略不被截断数据污染，以及失败时不入库、不推进条件缓存。
