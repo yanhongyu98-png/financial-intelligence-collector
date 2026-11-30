@@ -79,6 +79,8 @@ python3 -m fincollect collect \
 
 ## 交给另一边审查和接入
 
+两边共同修改仓库时，先看 [`CONTRIBUTING.md`](CONTRIBUTING.md) 的连接与分支流程，以及给代码助手的 [`AGENTS.md`](AGENTS.md)。各环境需要自己的仓库连接，分享链接不会自动获得写入权限。
+
 先阅读 [`docs/SECURITY.md`](docs/SECURITY.md) 和 [`docs/ANALYST_HANDOFF.md`](docs/ANALYST_HANDOFF.md)，再运行离线测试。另一边可以直接使用整个代码压缩包，或者 clone 此仓库。私有仓库需要对应读取权限；不要把访问令牌贴在对话里。
 
 ```bash
