@@ -1,4 +1,5 @@
 """Bounded GET-only HTTP, conditional requests, robots, pacing, TLS verification."""
+import http.client
 import ipaddress
 import socket
 import ssl
@@ -49,6 +50,32 @@ class Client:
             raise FetchError("Private, loopback or non-public addresses are not allowed")
         return url
 
+    def _read_body(self, response, status, headers):
+        # A 304 may advertise the full representation's length but has no body.
+        if status in (204, 304) or 100 <= status < 200:
+            return b""
+        expected = None
+        if "content-length" in headers and not response.chunked:
+            value = headers["content-length"]
+            if not value.isascii() or not value.isdigit():
+                raise FetchError("Invalid Content-Length")
+            expected = int(value)
+            if expected > self.max_bytes:
+                raise FetchError("Response exceeds configured byte limit")
+        body = bytearray()
+        while True:
+            # read1 tolerates short underlying reads without assuming the entire
+            # HTTP chunk arrives at once. Still consume to EOF / final chunk.
+            chunk = response.read1(min(64 * 1024, self.max_bytes + 1 - len(body)))
+            if not chunk:
+                break
+            if len(body) + len(chunk) > self.max_bytes:
+                raise FetchError("Response exceeds configured byte limit")
+            body.extend(chunk)
+        if expected is not None and len(body) != expected:
+            raise http.client.IncompleteRead(b"", expected - len(body))
+        return bytes(body)
+
     def _raw(self, url, headers=None, robots_request=False):
         original = urlsplit(url)
         for redirect in range(5):
@@ -62,39 +89,38 @@ class Client:
                 self.last[host] = time.monotonic()
                 request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity", **(headers or {})})
                 try:
-                    response = self.opener.open(request, timeout=self.timeout)
-                except urllib.error.HTTPError as error:
-                    response = error
-                except (urllib.error.URLError, TimeoutError, OSError) as error:
+                    try:
+                        response = self.opener.open(request, timeout=self.timeout)
+                    except urllib.error.HTTPError as error:
+                        response = error
+                    with response:
+                        status = response.code
+                        h = {k.lower(): v for k, v in response.headers.items()}
+                        if status in (301, 302, 303, 307, 308):
+                            target = urljoin(url, h.get("location", ""))
+                            p = urlsplit(target)
+                            if not h.get("location") or p.hostname != original.hostname or (original.scheme == "https" and p.scheme != "https"):
+                                raise FetchError("Cross-host or insecure redirect requires an explicit source URL")
+                            if not robots_request:
+                                self._allow(target)
+                            url = target
+                            break
+                        if status in (429, 500, 502, 503, 504) and attempt < self.retries:
+                            retry_after = h.get("retry-after", "")
+                            if retry_after and not retry_after.isdigit():
+                                raise FetchError(f"HTTP {status}; publisher requested a later retry")
+                            seconds = int(retry_after) if retry_after else 2 ** attempt
+                            if seconds > 30:
+                                raise FetchError(f"HTTP {status}; publisher requested a later retry")
+                            time.sleep(seconds)
+                            continue
+                        body = self._read_body(response, status, h)
+                        return Response(status, body, h, url)
+                except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
                     if attempt < self.retries:
                         time.sleep(2 ** attempt)
                         continue
                     raise FetchError(f"Transport failed: {error.reason if isinstance(error, urllib.error.URLError) else type(error).__name__}") from error
-                with response:
-                    status = response.code
-                    h = {k.lower(): v for k, v in response.headers.items()}
-                    if status in (301, 302, 303, 307, 308):
-                        target = urljoin(url, h.get("location", ""))
-                        p = urlsplit(target)
-                        if not h.get("location") or p.hostname != original.hostname or (original.scheme == "https" and p.scheme != "https"):
-                            raise FetchError("Cross-host or insecure redirect requires an explicit source URL")
-                        if not robots_request:
-                            self._allow(target)
-                        url = target
-                        break
-                    if status in (429, 500, 502, 503, 504) and attempt < self.retries:
-                        retry_after = h.get("retry-after", "")
-                        if retry_after and not retry_after.isdigit():
-                            raise FetchError(f"HTTP {status}; publisher requested a later retry")
-                        seconds = int(retry_after) if retry_after else 2 ** attempt
-                        if seconds > 30:
-                            raise FetchError(f"HTTP {status}; publisher requested a later retry")
-                        time.sleep(seconds)
-                        continue
-                    body = response.read(self.max_bytes + 1)
-                    if len(body) > self.max_bytes:
-                        raise FetchError("Response exceeds configured byte limit")
-                    return Response(status, body, h, url)
             else:
                 raise FetchError("Retry budget exhausted")
         raise FetchError("Too many redirects")
