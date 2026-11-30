@@ -51,8 +51,11 @@ python3 -m fincollect collect \
 |---|---|
 | `.data/latest/report.json` | 一次运行的完整状态、来源覆盖与变更条目 |
 | `.data/latest/items.jsonl` | 一行一条发现，适合交给另一环境/模型处理 |
-| `.data/latest/report.md` | 人类可读的采集简报，不是投资分析报告 |
+| `.data/latest/report.md` | 简洁采集速览（最多20条），不是投资分析报告 |
+| `.data/latest/report.html` | 可离线打开的简洁卡片版，来源为可点击机构名称 |
 | `.data/collector.sqlite3` | 持久发现状态、历史版本、事件与运行记录 |
+
+展示规范见 [`docs/REPORT_STYLE.md`](docs/REPORT_STYLE.md)。正文使用简短来源链接，完整条目与诊断保留在 JSON/JSONL，展示数量不代表实际采集数量。
 
 **保留数据库才能持续去重。** 第一次运行标为 `baseline`；这表示首次看到，绝不等于今天发布。以后才产生 `new` / `updated`。同一 URL 出现在两个来源时保留两条来源记录，`id` 相同可供下游跨来源归并，不能当成两份独立证据。
 
