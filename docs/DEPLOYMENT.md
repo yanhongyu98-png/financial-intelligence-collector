@@ -26,6 +26,8 @@ docker run --rm -v financial-intelligence-data:/data financial-intelligence-coll
 
 仓库默认分支为 main。上传后 `Tests` 工作流在 Linux/Windows、Python3.11/3.13运行离线测试。
 
+当前仓库：[financial-intelligence-collector](https://github.com/yanhongyu98-png/financial-intelligence-collector)。2026-11-30已完成四个环境组合测试、首次云端采集及跨运行数据库恢复；详见[实测记录](VALIDATION.md)。定时开关尚未启用，中文分析和推送需由下游接入。
+
 首次联网试跑：Actions → Collect public research → Run workflow。查看 Summary，下载 `research-discovery`（JSON/JSONL/Markdown）及 `collector-state`（SQLite）。
 
 确认结果后，在 Settings → Secrets and variables → Actions → Variables 新建 `ENABLE_SCHEDULE=true`，开启每日23:00 UTC（日本08:00）的计划采集。无需提供 API key。暂不启用时只会执行你手动触发的采集。

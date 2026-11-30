@@ -1,5 +1,7 @@
 # Financial Intelligence Collector
 
+仓库：[yanhongyu98-png/financial-intelligence-collector](https://github.com/yanhongyu98-png/financial-intelligence-collector)（私有，阅读需要仓库权限）。
+
 可在 Linux / Windows 上运行的金融研究资料采集工具，Python 3.11+，**运行时只用标准库，无需账号、API 密钥或模型服务**。
 
 本工具负责发现、留存和导出公开资料索引。分析者读取输出、检查原文后，再形成晨报、机构共识和影响评分。仓库附带可单独使用的机构预测台账。

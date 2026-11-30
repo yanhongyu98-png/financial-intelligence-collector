@@ -28,9 +28,18 @@
 
 11月30日08:03—08:04日本时间再次实际运行：9个源成功/未修改、ECB及SEC仍失败；新发现0、更新0。此结果只针对上述入口，不能推断整个互联网没有新闻。最终交付压缩包解压后再次运行离线测试，24项通过。
 
-## 尚未在本机完成的验证
+## GitHub云端验证
 
-- 没有可用Linux/WSL或Docker运行环境；仓库附带Linux/Windows CI矩阵，需上传GitHub后查看实际运行结果。
-- GitHub云端定时与artifact恢复必须在目标仓库实际运行后确认；本地代码测试不等于云端部署成功。
+- 2026-11-30已上传私有仓库。最终工作流使用官方Node24版Actions并固定到commit SHA。
+- [Linux/Windows、Python3.11/3.13测试](https://github.com/yanhongyu98-png/financial-intelligence-collector/actions/runs/46412594503)：四个组合全部通过，每个组合运行24项测试和来源配置检查。
+- [首次云端采集](https://github.com/yanhongyu98-png/financial-intelligence-collector/actions/runs/46412300956)：10/11来源成功，共295条来源记录、294个唯一URL。ECB在云端正常；SEC仍受robots访问限制。首次条目均为baseline，不是当日新闻。
+- [恢复数据库后复跑](https://github.com/yanhongyu98-png/financial-intelligence-collector/actions/runs/46412594399)：成功恢复上一轮artifact，baseline/new/updated均为0；下载检查数据库含2次运行、295条来源记录，SQLite quick_check为ok。JSON、JSONL、Markdown报告及SQLite快照均已上传artifact。
+- 两次采集的业务状态均为partial，因为SEC未接通；工作流绿色表示成功保存部分结果，不表示全部来源可用。
+
+## 尚未验证或启用
+
+- GitHub定时开关ENABLE_SCHEDULE尚未设置；以上两次为手动触发的真实云端验证。日本时间08:00的定时配置已具备，按部署说明启用后不依赖个人电脑开机，但开始时间可能延迟。
+- 未接入云端中文分析或消息推送；采集结果供下游审查使用。已有本机晨报流程没有迁移或停用。
+- Docker镜像仍未实际运行验证。
 - 未验证所有机构所有分页、付费全文或JavaScript加载内容；初版覆盖以 sources.json 的说明为准。
 - 以上数字是本次测试结果，不保证每次运行相同。不能把首次基线当作当日新发文章。
