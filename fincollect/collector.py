@@ -9,6 +9,7 @@ from pathlib import Path
 from . import store
 from .http import FetchError, RobotsDenied
 from .parsers import canonical_url, parse, article_metadata
+from .reporting import markdown, html_report
 
 
 def now():
@@ -130,34 +131,12 @@ def collect(db, sources, client, enrich=0):
     return report
 
 
-def markdown(report):
-    def cell(value):
-        # Render publisher content as text, not HTML or Markdown instructions.
-        return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("|", "\\|").replace("\n", " ").replace("[", "\\[").replace("]", "\\]")
-    counts = report["counts"]
-    lines = ["# 金融情报采集结果", "", f"运行截止：{report['finished_at']}（UTC）", "",
-             f"状态：{report['status']}；新发现 {counts['new']}；更新 {counts['updated']}；首次基线 {counts['baseline']}。", "",
-             "首次基线是本工具第一次看到的现有文章，不代表今天发布。本站地图更新时间也不等于文章发布日期。", "",
-             "## 来源覆盖", "", "| 来源 | 状态 | 匹配条目 | 变化 | 说明 |", "|---|---|---:|---:|---|"]
-    for source in report["sources"]:
-        lines.append(f"| {cell(source['name'])} | {source['status']} | {source['items_seen']} | {source['changes']} | {cell(source.get('error') or source['coverage_note'])} |")
-    lines += ["", "## 发现的文章", "", "此文件是交给分析者的资料索引，尚未进行机构共识分析、影响评分或投资判断。", ""]
-    items = sorted(report["items"], key=lambda i: i.get("published_at") or i.get("modified_at") or "", reverse=True)
-    for item in items[:100]:
-        title = item.get("article_metadata", {}).get("title") or item["title"]
-        suffix = "（由网址推断标题）" if item["title_source"] == "url_slug" and not item.get("article_metadata") else ""
-        lines += [f"- **{cell(title)}**{suffix}", f"  - {item['source_name']} · {item['change']} · 发布：{item['published_at'] or '未知'}", f"  - <{item['url']}>"]
-    if len(items) > 100:
-        lines += ["", f"仅展示前100条；完整 {len(items)} 条见同目录 report.json / items.jsonl。"]
-    return "\n".join(lines) + "\n"
-
-
 def export_report(report, directory):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     files = {"report.json": json.dumps(report, ensure_ascii=False, indent=2),
              "items.jsonl": "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in report["items"]),
-             "report.md": markdown(report)}
+             "report.md": markdown(report), "report.html": html_report(report)}
     for name, content in files.items():
         target = directory / name
         temp = target.with_suffix(target.suffix + ".tmp")
