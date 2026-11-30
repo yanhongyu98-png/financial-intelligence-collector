@@ -1,6 +1,12 @@
 """Exercise real stdlib HTTP framing with deterministic in-memory sockets."""
+import gzip
 import http.client
 import io
+import json
+import socket
+import ssl
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -167,6 +173,194 @@ class BodyRecoveryTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM discovery_events").fetchone()[0], 0)
             finally:
                 db.close()
+
+    def test_gzip_is_negotiated_and_decoded_using_wire_content_length(self):
+        payload = b"research content " * 2000
+        wire = gzip.compress(payload)
+        self.client.opener.open.return_value = response(wire, {"Content-Length": str(len(wire)), "Content-Encoding": "GZip"})
+        result = self.client._raw(URL)
+        self.assertEqual(result.body, payload)
+        self.assertEqual(result.headers["content-length"], str(len(wire)))
+        self.assertEqual(self.client.opener.open.call_args.args[0].get_header("Accept-encoding"), "gzip")
+
+    def test_truncated_gzip_retries_even_if_http_framing_is_complete(self):
+        wire = gzip.compress(b"complete")
+        self.client.opener.open.side_effect = [
+            response(wire[:-4], {"Content-Encoding": "gzip", "Content-Length": str(len(wire) - 4)}),
+            response(wire, {"Content-Encoding": "gzip", "Content-Length": str(len(wire))})]
+        self.assertEqual(self.client._raw(URL).body, b"complete")
+        self.assertEqual(self.client.opener.open.call_count, 2)
+
+    def test_gzip_checksum_truncation_and_deflate_errors_exhaust_retry_budget(self):
+        valid = gzip.compress(b"complete")
+        invalid_crc = valid[:-8] + bytes([valid[-8] ^ 255]) + valid[-7:]
+        invalid_deflate = valid[:10] + b"\x07\0\0\0\0\0\0\0\0"
+        for wire in (valid[:-1], invalid_crc, invalid_deflate, b""):
+            with self.subTest(wire=wire):
+                self.client.opener.open.reset_mock()
+                self.client.opener.open.side_effect = [response(wire, {"Content-Encoding": "gzip"}) for _ in range(2)]
+                with self.assertRaisesRegex(FetchError, "Transport failed"):
+                    self.client._raw(URL)
+                self.assertEqual(self.client.opener.open.call_count, 2)
+
+    def test_gzip_decoded_limit_is_enforced_before_full_expansion(self):
+        self.client.max_bytes = 1000
+        wire = gzip.compress(b"x" * 100_000)
+        self.assertLess(len(wire), self.client.max_bytes)
+        self.client.opener.open.return_value = response(wire, {"Content-Encoding": "gzip"})
+        with self.assertRaisesRegex(FetchError, "Decoded response exceeds"):
+            self.client._raw(URL)
+        self.assertEqual(self.client.opener.open.call_count, 1)
+
+    def test_gzip_compressed_bytes_are_also_bounded(self):
+        self.client.max_bytes = 8
+        wire = gzip.compress(b"tiny")
+        self.client.opener.open.return_value = response(wire, {"Content-Encoding": "gzip"})
+        with self.assertRaisesRegex(FetchError, "Response exceeds"):
+            self.client._raw(URL)
+        self.assertEqual(self.client.opener.open.call_count, 1)
+
+    def test_exact_decoded_limit_still_validates_gzip_trailer(self):
+        self.client.max_bytes = 1000
+        wire = gzip.compress(b"x" * 1000)
+        self.client.opener.open.return_value = response(wire, {"Content-Encoding": "gzip"})
+        self.assertEqual(self.client._raw(URL).body, b"x" * 1000)
+        self.client.opener.open.side_effect = [response(wire[:-1], {"Content-Encoding": "gzip"}) for _ in range(2)]
+        with self.assertRaisesRegex(FetchError, "EOFError"):
+            self.client._raw(URL)
+
+    def test_concatenated_gzip_members_share_limit_and_are_all_validated(self):
+        self.client.max_bytes = 1000
+        wire = gzip.compress(b"a" * 500) + gzip.compress(b"b" * 500)
+        self.client.opener.open.return_value = response(wire, {"Content-Encoding": "gzip"})
+        self.assertEqual(self.client._raw(URL).body, b"a" * 500 + b"b" * 500)
+        self.client.opener.open.return_value = response(wire + gzip.compress(b"c"), {"Content-Encoding": "gzip"})
+        with self.assertRaisesRegex(FetchError, "Decoded response exceeds"):
+            self.client._raw(URL)
+
+    def test_bodyless_gzip_304_is_not_decompressed(self):
+        self.client.opener.open.return_value = response(b"", {"Content-Encoding": "gzip", "Content-Length": "99999"}, 304)
+        self.assertEqual(self.client._raw(URL).body, b"")
+
+    def test_unsupported_content_encoding_is_rejected(self):
+        for encoding in ("br", "gzip, br", "deflate"):
+            with self.subTest(encoding=encoding):
+                self.client.opener.open.return_value = response(b"opaque", {"Content-Encoding": encoding})
+                with self.assertRaisesRegex(FetchError, "Unsupported Content-Encoding"):
+                    self.client._raw(URL)
+
+    def test_invalid_gzip_cannot_cache_robots_or_import_a_valid_prefix(self):
+        wire = gzip.compress(b"User-agent: *\nAllow: /\n")[:-4]
+        self.client.opener.open.side_effect = [response(wire, {"Content-Encoding": "gzip"}) for _ in range(2)]
+        with self.assertRaises(FetchError):
+            self.client.get(URL)
+        self.assertEqual(self.client.robots, {})
+        body = b"<rss><channel><item><title>Research</title><link>https://example.org/a</link></item></channel></rss>"
+        wire = gzip.compress(body)[:-4]
+        self.client.opener.open.side_effect = [response(wire, {"Content-Encoding": "gzip", "ETag": '"bad"'}) for _ in range(2)]
+        source = {"id": "sample", "name": "Sample", "category": "test", "kind": "feed", "url": URL}
+        with tempfile.TemporaryDirectory() as temp, patch.object(self.client, "_allow"):
+            db = store.connect(Path(temp) / "collector.sqlite3")
+            try:
+                report = collect(db, [source], self.client)
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(report["items"], [])
+                self.assertIsNone(store.state(db, source))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM discovery_events").fetchone()[0], 0)
+            finally:
+                db.close()
+
+
+def dns(*addresses):
+    return [(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))
+            for address in addresses]
+
+
+class FakeIPTests(unittest.TestCase):
+    def test_fake_dns_is_rejected_by_default_with_actionable_address(self):
+        client = Client()
+        with patch("socket.getaddrinfo", return_value=dns("198.18.48.208")), patch.object(client.opener, "open") as opened:
+            with self.assertRaisesRegex(FetchError, r"example.org -> 198.18.48.208"):
+                client.get(URL)
+            opened.assert_not_called()
+
+    def test_explicit_pool_allows_https_hostname_and_public_answers(self):
+        client = Client(fake_ip_cidrs=["198.18.48.0/24", "198.19.0.0/24"])
+        with patch("socket.getaddrinfo", return_value=dns("198.18.48.208", "198.19.0.1", "8.8.8.8", "2606:4700:4700::1111")):
+            self.assertEqual(client._validate(URL), URL)
+
+    def test_pool_scope_other_private_and_mixed_answers_still_blocked(self):
+        client = Client(fake_ip_cidrs=["198.18.48.0/24"])
+        for address in ("198.18.49.1", "127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "224.0.0.1", "::1", "fe80::1", "fc00::1", "::ffff:198.18.48.208"):
+            with self.subTest(address=address), patch("socket.getaddrinfo", return_value=dns("198.18.48.208", address)):
+                with self.assertRaises(FetchError):
+                    client._validate(URL)
+
+    def test_fake_pool_never_enables_literal_ips_or_plain_http(self):
+        client = Client(fake_ip_cidrs=["198.18.0.0/15"])
+        for url in ("https://198.18.48.208/feed", "http://example.org/feed"):
+            with self.subTest(url=url), patch("socket.getaddrinfo", return_value=dns("198.18.48.208")):
+                with self.assertRaises(FetchError):
+                    client._validate(url)
+
+    def test_reject_unrelated_overbroad_or_malformed_cidrs(self):
+        for cidr in ("0.0.0.0/0", "198.16.0.0/14", "10.0.0.0/8", "127.0.0.0/8", "::/0", "fd00::/8", "invalid", "198.18.48.1/24"):
+            with self.subTest(cidr=cidr):
+                with self.assertRaises(ValueError):
+                    Client(fake_ip_cidrs=[cidr])
+
+    def test_fake_ip_does_not_bypass_robots_or_redirect_policy(self):
+        client = Client(delay=0, fake_ip_cidrs=["198.18.0.0/15"])
+        client.opener = Mock()
+        with patch("socket.getaddrinfo", return_value=dns("198.18.48.208")), patch("fincollect.http.time.sleep"):
+            client.opener.open.return_value = response(b"User-agent: *\nDisallow: /\n")
+            with self.assertRaisesRegex(FetchError, "disallowed by robots"):
+                client.get(URL)
+            self.assertEqual(client.opener.open.call_count, 1)
+            for target in ("https://other.example.org/feed", "http://example.org/feed"):
+                with self.subTest(target=target):
+                    client.opener.open.return_value = response(b"", {"Location": target}, 302)
+                    with self.assertRaisesRegex(FetchError, "Cross-host or insecure redirect"):
+                        client._raw(URL)
+
+    def test_fake_ip_keeps_tls_verification_and_custom_ca(self):
+        context = ssl.create_default_context()
+        with patch("fincollect.http.ssl.create_default_context", return_value=context) as factory:
+            client = Client(ca_file="trusted.pem", fake_ip_cidrs=["198.18.0.0/15"])
+            factory.assert_called_once_with(cafile="trusted.pem")
+            handler = next(h for h in client.opener.handlers if isinstance(h, urllib.request.HTTPSHandler))
+            self.assertIs(handler._context, context)
+            self.assertTrue(context.check_hostname)
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_cli_passes_repeated_cidrs_and_rejects_invalid_before_creating_db(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            database = path / "state.sqlite3"
+            config = path / "sources.json"
+            source = {"id": "sample", "name": "Sample", "category": "test", "kind": "feed", "url": URL}
+            config.write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+            args = ["--db", str(database), "--config", str(config), "collect", "--out", str(path / "report")]
+            invalid = subprocess.run([sys.executable, "-m", "fincollect", *args, "--fake-ip-cidr", "0.0.0.0/0"], capture_output=True, text=True)
+            self.assertEqual(invalid.returncode, 1, invalid.stderr)
+            self.assertIn("198.18.0.0/15", invalid.stderr)
+            self.assertFalse(database.exists())
+            script = '''
+import sys
+from unittest.mock import patch
+from fincollect.cli import main
+from fincollect.http import Response
+class Client:
+    def __init__(self, *args, **kwargs):
+        assert kwargs["fake_ip_cidrs"] == ["198.18.48.0/24", "198.19.0.0/24"]
+    def get(self, url, headers=None):
+        return Response(200, b'<rss><channel><item><title>Research</title><link>https://example.org/a</link></item></channel></rss>', {}, url)
+with patch("fincollect.cli.Client", Client):
+    sys.exit(main())
+'''
+            valid = subprocess.run([sys.executable, "-c", script, *args, "--fake-ip-cidr", "198.18.48.0/24", "--fake-ip-cidr", "198.19.0.0/24"], capture_output=True, text=True)
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            self.assertEqual(json.loads(valid.stdout)["status"], "complete")
 
 
 if __name__ == "__main__":

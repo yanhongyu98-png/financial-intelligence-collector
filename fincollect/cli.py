@@ -27,6 +27,8 @@ def main(argv=None):
     run.add_argument("--retries", type=int, default=1)
     run.add_argument("--enrich", type=int, default=0, help="Fetch metadata from at most N article pages (0..20)")
     run.add_argument("--ca-file", help="Trusted CA bundle; TLS verification is never disabled")
+    run.add_argument("--fake-ip-cidr", action="append", default=[], metavar="CIDR",
+                     help="Opt in to a trusted fake-IP DNS pool within 198.18.0.0/15; HTTPS hostnames only; repeatable")
     sub.add_parser("status", help="Inspect the last run without network access")
     exp = sub.add_parser("export", help="Re-export the latest completed run without fetching")
     exp.add_argument("--out", required=True)
@@ -62,6 +64,8 @@ def main(argv=None):
                 sources = [s for s in sources if s["id"] in args.source]
             if not sources:
                 raise ValueError("No enabled sources selected")
+            client = Client(args.timeout, args.delay, retries=args.retries, ca_file=args.ca_file,
+                            fake_ip_cidrs=args.fake_ip_cidr)
             with locked(args.db):
                 if args.retry_failed and not Path(args.db).is_file():
                     raise ValueError("Cannot retry without an existing collector database; run collect first")
@@ -73,7 +77,7 @@ def main(argv=None):
                         if not sources:
                             print(json.dumps({"status": "nothing_to_retry", "sources": []}))
                             return 0
-                    report = collect(db, sources, Client(args.timeout, args.delay, retries=args.retries, ca_file=args.ca_file), args.enrich)
+                    report = collect(db, sources, client, args.enrich)
                     directory = args.out or str(Path(args.db).parent / "reports" / report["run_id"])
                     export_report(report, directory)
                 finally:

@@ -1,6 +1,6 @@
 # Financial Intelligence Collector
 
-仓库：[yanhongyu98-png/financial-intelligence-collector](https://github.com/yanhongyu98-png/financial-intelligence-collector)（私有，阅读需要仓库权限）。
+仓库：[yanhongyu98-png/financial-intelligence-collector](https://github.com/yanhongyu98-png/financial-intelligence-collector)（公开可读；推送修改需要授权）。
 
 可在 Linux / Windows 上运行的金融研究资料采集工具，Python 3.11+，**运行时只用标准库，无需账号、API 密钥或模型服务**。
 
@@ -15,6 +15,7 @@
 - 摩根大通精选页与官方 US English sitemap 双通道；动态列表未做浏览器模拟，站点地图可能有延迟。
 - URL 规范化、来源内去重、首次基线、后续新增/更新、历史版本、发现事件游标。
 - SQLite 持久化、ETag / Last-Modified、超时、有限重试、请求间隔、robots.txt 检查、验证 TLS。
+- 有大小限制的 gzip 传输/解压；受信任 fake-IP 代理环境可显式配置 DNS 网段，默认仍只允许公网。
 - 离线来源健康检查、仅重试失败来源、事件分页与固定游标、经完整性校验的数据库备份/恢复。
 - 一个来源失败不阻断其他来源；空列表、网络错误、robots 限制与“没有变化”分别报告。
 - JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
@@ -44,6 +45,8 @@ python3 -m fincollect collect \
 ```
 
 `--enrich 3` 最多额外访问三篇文章，补取 HTML 元数据，不下载 PDF。运行结果中 `article_metadata` 和原来的列表信息分开保留；补取失败不抹去已发现的链接。
+
+使用 `198.18.0.0/15` fake-IP 代理池的执行环境，给 `collect` 加上 `--fake-ip-cidr 198.18.0.0/15`；普通网络无需此参数。该选项仅对 HTTPS 域名有效，不放行私网或回环地址，也不关闭 TLS/robots。具体范围、旧补丁迁移和复测步骤见[代理接入说明](docs/INTEGRATION.md#代理-dns)。
 
 输出：
 
@@ -101,7 +104,7 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 
 两边共同修改仓库时，先看 [`CONTRIBUTING.md`](CONTRIBUTING.md) 的连接与分支流程，以及给代码助手的 [`AGENTS.md`](AGENTS.md)。各环境需要自己的仓库连接，分享链接不会自动获得写入权限。
 
-先阅读 [`docs/SECURITY.md`](docs/SECURITY.md) 和 [`docs/ANALYST_HANDOFF.md`](docs/ANALYST_HANDOFF.md)，再运行离线测试。另一边可以直接使用整个代码压缩包，或者 clone 此仓库。私有仓库需要对应读取权限；不要把访问令牌贴在对话里。
+先阅读 [`docs/SECURITY.md`](docs/SECURITY.md) 和 [`docs/ANALYST_HANDOFF.md`](docs/ANALYST_HANDOFF.md)，再运行离线测试。另一边可以直接使用整个代码压缩包，或者只读 clone 此公开仓库。推送能力需要在执行端另行验证；不要把访问令牌贴在对话里。
 
 ```bash
 # 离线查看上次运行
