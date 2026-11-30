@@ -32,6 +32,22 @@ def connect(path):
     return db
 
 
+def open_existing(path):
+    """Inspection must never create a fresh database or migrate a foreign file."""
+    path = Path(path).resolve()
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)
+    db.row_factory = sqlite3.Row
+    try:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        required = {"source_state", "source_items", "item_versions", "collection_runs", "discovery_events"}
+        if not required.issubset(tables):
+            raise ValueError("Not a collector database; required tables are missing")
+    except Exception:
+        db.close()
+        raise
+    return db
+
+
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
 
@@ -92,3 +108,20 @@ def save_run(db, report):
 def latest_run(db):
     row = db.execute("SELECT payload FROM collection_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     return json.loads(row["payload"]) if row else None
+
+
+def latest_source_results(db, sources):
+    """A subset retry must not hide other publishers' earlier failures."""
+    remaining = {source["id"] for source in sources}
+    results = {}
+    if not remaining:
+        return results
+    for row in db.execute("SELECT payload FROM collection_runs ORDER BY rowid DESC"):
+        for result in json.loads(row["payload"])["sources"]:
+            source_id = result["source_id"]
+            if source_id in remaining:
+                results[source_id] = result
+                remaining.remove(source_id)
+        if not remaining:
+            break
+    return results

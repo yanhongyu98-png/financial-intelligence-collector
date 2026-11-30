@@ -1,0 +1,75 @@
+# 给执行端 AI 的调用协议
+
+Python 3.11+，运行时无第三方依赖、无模型 API key。代码维护者负责工具；调用时间、中文分析、晨报交付由用户指定的执行端负责。工具不会自行设置定时器或发送消息。
+
+## 路径与返回码
+
+在仓库根目录执行，或显式提供配置和数据库绝对路径。全局参数 `--config`、`--db` 放在子命令前；Windows 的 `python3` 可替换为 `python`。
+
+```bash
+python3 -m fincollect --config config/sources.json --db .data/collector.sqlite3 collect --out .data/latest
+```
+
+固定保存数据库及下游事件游标；代码更新不能清空它们。`collect` 默认输出路径带唯一 run_id；使用 `--out .data/latest` 会替换该目录内的上次报告。若需留档，使用默认目录或每次指定不同目录。
+
+| 命令 | 标准输出 | 返回码 |
+|---|---|---|
+| `sources` | 来源配置 JSON | 0 成功；1 本地错误 |
+| `collect` | 本次状态、覆盖、计数、输出目录 JSON | 0 完整成功；2 部分成功；3 全部来源失败；1 本地错误 |
+| `collect --retry-failed` | 本次重试的状态 JSON，或 `nothing_to_retry` | 同 collect；无需重试为 0 |
+| `health` | 所有启用来源的状态及事件上限 JSON | 0 健康；2 降级；1 本地错误 |
+| `status` | 最近一次保存的采集运行 JSON | 0 查询成功；1 无运行/本地错误 |
+| `events` | 每行一条事件 JSON；可能为空 | 0 成功；1 本地错误 |
+| `export --out DIR` | 输出目录路径 | 0 成功；1 无运行/本地错误 |
+| `backup` / `restore` | 来源、目标、大小及完整性结果 JSON | 0 成功；1 失败 |
+
+参数语法错误由 argparse 返回 2 并写 stderr；不要只凭数字区分“部分成功”和命令拼错，还要读取有效 JSON 的 `status`。本地错误写 stderr，不能假定一定有 JSON 输出。输出使用 UTF-8。未知新增 JSON 字段可忽略，`schema_version` 用于识别报告、健康输出格式。
+
+## 采集与来源诊断
+
+正常调用 `collect`，保存标准输出、stderr、返回码和报告。返回 2 时可以使用已保存的成功结果，但向分析者传递 `sources` 中的失败与覆盖说明；返回 1 或 3 时保留故障记录。即使返回 1，先前提交的发现仍可能在事件表中，不应删除数据库重跑。
+
+```bash
+python3 -m fincollect health --stale-hours 36
+python3 -m fincollect collect --retry-failed --out .data/retry
+```
+
+`health` 不联网，并执行数据库 quick_check。`check_overdue` 表示上次成功检查已超过指定小时数，与文章发布日期无关；`last_attempt_failed`、`baseline_required`、`never_checked` 等会逐源列明。`stored_items` 是本数据库保留的历史条目数，不是今天发现数。配置变化后 `baseline_required` 会提示先做完整采集。
+
+重试按每个来源最近一次**已记录**的结果选择，部分来源的后续成功不会遮住其他来源的失败。可叠加 `--source ID` 限定范围。它不检查从未运行的来源，不补做过期检查，不会恢复崩溃前尚未记录的请求；这些情况使用普通 `collect`。没有失败时不生成新报告，返回 `{"status":"nothing_to_retry","sources":[]}`。
+
+重试报告只描述被重试的来源，`complete` 只表示本次选中的来源全部成功。检查整体状态请读 `health`，不能把一条重试成功等同于所有来源正常。不同来源的 RSS 窗口有限，目前未实现通用历史分页补查；停跑期间已经移出列表的资料可能遗漏，需明确保留覆盖缺口。
+
+## 用事件游标接续，避免中断丢失发现
+
+事件在单来源事务中持久保存，完整报告保存前程序中断时也可提取。最稳妥的下游增量输入是 `events`，而不是只读最近一次报告的 `items`。
+
+1. 首次消费以 `after=0` 开始；读取 `health.event_cursor` 作为本批固定的 `until`。
+2. 每页按下面示例提取最多500条。把已保存的游标替换示例中的0，把真实上限替换为123。
+3. 读取整页并验证命令成功后，按 `event_id` 幂等写入下游；成功落盘后才保存本页最后一个 `event_id`。失败则使用旧游标重放。
+4. 页满则继续，直到没有事件或到达本批上限；随后重新读取 health 获取下批上限。
+
+```bash
+python3 -m fincollect events --after 0 --until 123 --limit 500
+```
+
+`after` 不包含自身，`until` 包含自身，事件按 `event_id` 递增。`--limit` 为1至10000；不提供时保留原行为，输出所有匹配事件。并发采集中新产生的更大编号留给下批，编号有空隙也可正常接续。
+
+`event_id` 只在同一数据库历史内唯一。每份持久数据库由执行端赋予固定的流标识，下游使用“流标识 + event_id”去重。切换到独立新数据库时更换流标识并重新建立消费基线。恢复旧快照后，上限可能小于已消费游标；遇到这种回退先停止消费并核对恢复点，不能机械推进游标。两台独立实例不应向同一个下游游标写入。
+
+事件保留原始列表元数据。可选 `--enrich` 的文章元数据位于对应运行的 `report.json`，不写回原始事件或列表指纹；下游需要时按原文链接再次核实。`baseline` 不等于今日新闻，`new` 不保证今天发布，`updated` 不保证正文变化。同一 URL 的不同来源记录不能算作多份独立证据。
+
+## 备份与恢复
+
+```bash
+python3 -m fincollect backup --out .data/backups/collector-unique-name.sqlite3
+python3 -m fincollect --db .data/research.sqlite3 backup --out .data/backups/research-unique-name.sqlite3
+python3 -m fincollect --db .data/recovered.sqlite3 restore --from .data/backups/collector-unique-name.sqlite3
+python3 -m fincollect --db .data/recovered.sqlite3 health
+```
+
+将 unique-name 换成每次唯一标识。备份使用 SQLite backup API，包含已提交的 WAL 数据；快照通过 integrity_check 后才发布。任何已有目标文件都被拒绝，不会覆盖现有数据库。发布使用同目录硬链接，支持常见 Linux 文件系统和 Windows NTFS；不支持硬链接的存储会明确失败，请先备份到受支持的本地磁盘，再通过执行端的备份流程上传。
+
+`backup`/`restore` 也支持研究台账这类普通 SQLite 数据库，但健康检查命令只支持采集数据库；不要对研究台账运行 `collect`。恢复到新路径，核对完整性、历史、游标和应用类型后，更新调用配置中的 `--db`。备份文件和与之对应的消费游标应由执行端存到持久存储并保留多个恢复点；本工具不代管云存储或自动清理备份。
+
+状态查询、健康检查、事件导出及报告重导出都以只读方式打开已有采集数据库，路径写错会报错，不会悄悄新建一个空库。
