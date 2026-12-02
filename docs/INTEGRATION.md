@@ -22,6 +22,7 @@ python3 -m fincollect --config config/sources.json --db .data/collector.sqlite3 
 | `collect` | 本次状态、覆盖、计数、输出目录 JSON | 0 完整成功；2 部分成功；3 全部来源失败；1 本地错误 |
 | `collect --retry-failed` | 本次重试的状态 JSON，或 `nothing_to_retry` | 同 collect；无需重试为 0 |
 | `health` | 所有启用来源的状态及事件上限 JSON | 0 健康；2 降级；1 本地错误 |
+| `audit --research-db FILE` | 只读核对指定的采集库与研究库，输出紧凑 JSON | 0 两库可读；1 缺失/损坏/本地错误 |
 | `status` | 最近一次保存的采集运行 JSON | 0 查询成功；1 无运行/本地错误 |
 | `events` | 每行一条事件 JSON；可能为空 | 0 成功；1 本地错误 |
 | `export --out DIR` | 输出目录路径 | 0 成功；1 无运行/本地错误 |
@@ -39,6 +40,8 @@ python3 -m fincollect collect --retry-failed --out .data/retry
 ```
 
 `health` 不联网，并执行数据库 quick_check。`check_overdue` 表示上次成功检查已超过指定小时数，与文章发布日期无关；`last_attempt_failed`、`baseline_required`、`never_checked` 等会逐源列明。`stored_items` 是本数据库保留的历史条目数，不是今天发现数。配置变化后 `baseline_required` 会提示先做完整采集。
+
+核对长期记录时用 `python3 -m fincollect --db /persistent/collector.sqlite3 audit --research-db /persistent/research.sqlite3`。两个路径都须指向已有库；此命令不会创建空库、入库或联网，返回0只表示核对完成，不表示所有来源健康。结果分开列采集事件和经审查研究记录，`unsuperseded_versions` 排除已被显式修订的旧版，但不意味着内容已验证；`trial_named` 仅按 ID/路径提示试跑记录。预测准确率仍按机构、领域、期限和类型分组，少于30个到期且已验证样本不排名。`market_records` 的 `null` 表示旧库尚无该表，不能当作已保存零条价格。另一环境的库和游标不会通过 Git 同步；试跑库的 baseline 也不自动迁入长期库。
 
 重试按每个来源最近一次**已记录**的结果选择，部分来源的后续成功不会遮住其他来源的失败。可叠加 `--source ID` 限定范围。它不检查从未运行的来源，不补做过期检查，不会恢复崩溃前尚未记录的请求；这些情况使用普通 `collect`。没有失败时不生成新报告，返回 `{"status":"nothing_to_retry","sources":[]}`。
 

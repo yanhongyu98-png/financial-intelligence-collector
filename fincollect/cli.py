@@ -30,6 +30,8 @@ def main(argv=None):
     run.add_argument("--fake-ip-cidr", action="append", default=[], metavar="CIDR",
                      help="Opt in to a trusted fake-IP DNS pool within 198.18.0.0/15; HTTPS hostnames only; repeatable")
     sub.add_parser("status", help="Inspect the last run without network access")
+    audit = sub.add_parser("audit", help="Read-only counts and health across collector and research databases")
+    audit.add_argument("--research-db", required=True, help="Existing research ledger path; never created by audit")
     exp = sub.add_parser("export", help="Re-export the latest completed run without fetching")
     exp.add_argument("--out", required=True)
     events = sub.add_parser("events", help="Recover all discovery events, including interrupted runs, as JSONL")
@@ -47,6 +49,11 @@ def main(argv=None):
         if args.command == "sources":
             sources = load_config(args.config)
             print(json.dumps(sources, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "audit":
+            from .audit import audit as audit_records
+            sources = [s for s in load_config(args.config) if s.get("enabled", True)]
+            print(json.dumps(audit_records(args.db, args.research_db, sources), ensure_ascii=False, indent=2))
             return 0
         if args.command in ("backup", "restore"):
             with locked(args.db):
