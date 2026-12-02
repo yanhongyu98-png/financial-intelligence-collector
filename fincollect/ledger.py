@@ -150,7 +150,7 @@ def statistics(db, as_of=None):
 
 
 def context(db):
-    from .market import latest_prices, adjusted_targets
+    from .market import latest_prices, adjusted_targets, consensus_targets
     assessed = {a["prediction_id"] for a in records(db, "assessments")}
     now = datetime.now(timezone.utc)
     return {
@@ -162,6 +162,7 @@ def context(db):
         "institution_stats": statistics(db),
         "asset_prices": latest_prices(db),
         "adjusted_targets": adjusted_targets(db),
+        "consensus_targets": consensus_targets(db),
     }
 
 
@@ -179,6 +180,7 @@ def main():
     sub.add_parser("prices", help="Latest verified closes and day changes")
     sub.add_parser("forecast-stats", help="Asset forecast error and bias by forecaster")
     sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
+    sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
     sub.add_parser("assess-due", help="Assess matured base targets against stored closes")
     sub.add_parser("derive-gold", help="Convert same-date USD/oz gold and USD/CNY to CNY/g")
     sub.add_parser("record-adjusted", help="Append auditable adjusted-target snapshots")
@@ -197,13 +199,14 @@ def main():
             result = ingest(db, json.loads(args.bundle.read_text(encoding="utf-8-sig")))
         elif args.command == "stats":
             result = statistics(db)
-        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "assess-due", "derive-gold", "record-adjusted", "price-csv"):
+        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "consensus", "assess-due", "derive-gold", "record-adjusted", "price-csv"):
             from . import market
             result = {
                 "assets": lambda: market.load_assets(),
                 "prices": lambda: market.latest_prices(db),
                 "forecast-stats": lambda: market.forecast_stats(db),
                 "adjusted": lambda: market.adjusted_targets(db),
+                "consensus": lambda: market.consensus_targets(db),
                 "assess-due": lambda: market.assess_due(db),
                 "derive-gold": lambda: market.derive_gold(db),
                 "record-adjusted": lambda: market.record_adjusted(db),

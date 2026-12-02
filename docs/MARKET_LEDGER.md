@@ -16,6 +16,7 @@ python3 -m fincollect.ledger --db .data/research.sqlite3 prices
 python3 -m fincollect.ledger --db .data/research.sqlite3 assess-due
 python3 -m fincollect.ledger --db .data/research.sqlite3 forecast-stats
 python3 -m fincollect.ledger --db .data/research.sqlite3 adjusted
+python3 -m fincollect.ledger --db .data/research.sqlite3 consensus
 python3 -m fincollect.ledger --db .data/research.sqlite3 record-adjusted
 python3 -m fincollect.ledger --db .data/research.sqlite3 context
 ```
@@ -25,6 +26,8 @@ python3 -m fincollect.ledger --db .data/research.sqlite3 context
 预测可用原有 `ingest` JSON bundle 追加到 `asset_forecasts`。每条要保留 `id,family_id,forecaster_id,forecaster_name,institution,claim,published_at,target_date,asset,direction,target_price,currency,unit,quote_type,scenario_kind,source_urls`。`scenario_kind` 为 `base_target` 或 `scenario_parameter`；后者另带 `scenario_label`，不会进入主目标价回评或修正。目标日期用 `YYYY-MM-DD`，发布时间用带时区 ISO 时间，价格口径必须和资产注册表一致。修正同一预测家族须用新 ID、更新的发布时间及 `supersedes` 指向上版，旧版不能覆盖、不能重复计样本。原文只说“看好”而没有明确目标价和时点时，不要捏造资产预测。
 
 目标日结束后才回评，只使用台账中同资产、同口径且在目标日或其之前最多 5 日的核实收盘价。缺价则 `assess-due` 返回 skipped，不判对错；情景参数也不回评。价格后续修订会追加新的回评版本，旧值保留。误差定义为 `可比目标价 / 实际价 - 1`（未复权股票须先核对拆股倍数），历史平均偏向按预测者、资产、预测期限分别计算；前瞻记录与历史回填分开显示，样本少于 30 不排名。修正价仅在同一预测者/资产/期限至少 **5 条已回评**历史记录时计算：`原目标价 / (1 + 平均有符号偏向)`。误差带按历史平均绝对百分比误差给示意范围，**不是概率或置信区间**。`record-adjusted` 将修正快照及所用回评 ID 入库，可审计且不会覆盖原始预测。未获得并逐条核对执行端原有历史准确率档案，因此此仓库**没有预置任何“高盛最准”等排名或黄金平均误差数字**。
+
+`consensus` 在同资产、同目标日期、同报价口径下列出各机构原始目标及未经修正的均值；只有至少两家独立机构各有不少于 5 条可比的已回评样本，才给出独立校正估值。偏差修正和权重公式及一组公开来源的实际例子见[机构目标价回测示例](FORECAST_CONSENSUS.md)。同一家银行的不同团队不能冒充独立机构；跨部门历史准确率不能混用。
 
 执行端晨报只摘取当天重点：最新有来源的价格、真正新增或修订的目标预测、到期回评及修正价变化；没有真实价格/样本时明确写缺口。采集事件和研究台账是两套数据库，不能因为社交帖子入库就自动把它当成可验证预测。此工具不设置每日 08:00 调度，也不发送晨报。
 
