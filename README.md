@@ -73,6 +73,7 @@ python3 -m fincollect collect \
 
 ```bash
 python3 -m fincollect health --stale-hours 36
+python3 -m fincollect --db /persistent/collector.sqlite3 audit --research-db /persistent/research.sqlite3
 python3 -m fincollect collect --retry-failed --out .data/retry
 python3 -m fincollect backup --out .data/backups/collector-unique-name.sqlite3
 # 恢复到新路径，核对结果后让调用方切换 --db；不覆盖当前数据库。
@@ -80,6 +81,8 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 ```
 
 健康检查报告最新失败、距上次成功检查的时间、配置是否需要新基线以及事件游标；不会因为机构长期没有发文章就判定它故障。重试只选各来源最近一次已记录的失败，没有失败时返回 `nothing_to_retry`，不访问网络。恢复后的去重历史和事件编号保留。备份文件名必须唯一，恢复目标必须不存在。
+
+`audit` 只读核对**明确指定的两个现有数据库**：采集条目/事件/来源状态，研究台账原始条数、未被修订替代的版本、试跑命名提示、预测验证样本和市场数据表。不会联网、创建空库、迁移或合并试跑数据。`trial_named` 只根据 ID/报告路径识别，不能代替证据审查；缺失的市场表显示 `null`，不伪装成已录入零条。两边 AI 的本地数据库不会经 Git 自动同步。
 
 ## 当前配置来源
 
