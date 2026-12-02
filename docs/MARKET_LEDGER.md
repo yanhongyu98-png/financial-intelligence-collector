@@ -1,0 +1,31 @@
+# 公开发言与关注资产台账
+
+采集器现可索引美联储公开讲话、欧洲央行公开发言/采访，以及美联储官网指向的官方 Bluesky 账号帖子。配置见 [`config/sources.json`](../config/sources.json)。全部符合过滤规则的条目进入采集数据库与事件流；速览只显示高权重人物、相关主题的**候选**，并标记需要核对原文。候选不等于观点或预测，执行端必须检查原文、具体讲话人、发布日期及上下文后才写入晨报。Bluesky 只读公开 API，不使用登录、密钥或付费内容；目前一次最多取最近 100 条，长期停跑造成的旧帖缺口不能保证补全。欧洲央行 feed 与既有公告 feed 有重叠，下游应按 URL 合并，不能计作两份独立证据。其余人物可通过公开 RSS/Atom 或稳定的公开页面继续配置；未接通的社交平台不宣称已覆盖。
+
+关注资产表见 [`config/assets.json`](../config/assets.json)，包括标普 500、纳斯达克综合、英伟达和另外九只美国上市股票/ADR、美元/盎司现货黄金、美元/人民币汇率、折算人民币/克现货黄金。台积电和 ASML 使用**美股 ADR**口径。股票是未复权收盘价；指数是指数点位；现货金及汇率使用明确的参考报价。不同报价口径不能互相比涨跌。人民币/克黄金只是同日 XAU/USD × USD/CNY ÷ 31.1034768 的换算值，**不是国内零售金价**。
+
+## 日常调用
+
+所有命令从仓库根目录运行，数据库路径应指向一个持续保存的文件。以下命令只演示协议，示例 CSV 里的数值不能当真实行情使用。
+
+```bash
+python3 -m fincollect.ledger --db .data/research.sqlite3 assets
+python3 -m fincollect.ledger --db .data/research.sqlite3 price-csv verified-prices.csv
+python3 -m fincollect.ledger --db .data/research.sqlite3 derive-gold
+python3 -m fincollect.ledger --db .data/research.sqlite3 prices
+python3 -m fincollect.ledger --db .data/research.sqlite3 assess-due
+python3 -m fincollect.ledger --db .data/research.sqlite3 forecast-stats
+python3 -m fincollect.ledger --db .data/research.sqlite3 adjusted
+python3 -m fincollect.ledger --db .data/research.sqlite3 record-adjusted
+python3 -m fincollect.ledger --db .data/research.sqlite3 context
+```
+
+`verified-prices.csv` 需要列 `asset,trade_date,close,currency,unit,quote_type,source_url`，可选 `source_asof,supersedes`。一行对应一个资产与交易日；`source_url` 必须是能核对该报价的原始 HTTPS 页面。首次导入后重复执行不会重复计数。发现来源修订价时，写新行并在 `supersedes` 填同资产同日当前记录 ID；旧值保留。价格表不会自动向外部网站取报价，因为尚未验证一个能覆盖全部标的、允许自动访问且口径稳定的公共接口；执行端需供给经核对的 CSV，并在缺价时如实留空。`prices` 会给出已存最新交易日、对上一个**已存交易日**的变化及 `missing`，不能把它误写为今天收盘。
+
+预测可用原有 `ingest` JSON bundle 追加到 `asset_forecasts`。每条要保留 `id,family_id,forecaster_id,forecaster_name,institution,claim,published_at,target_date,asset,direction,target_price,currency,unit,quote_type,scenario_kind,source_urls`。`scenario_kind` 为 `base_target` 或 `scenario_parameter`；后者另带 `scenario_label`，不会进入主目标价回评或修正。目标日期用 `YYYY-MM-DD`，发布时间用带时区 ISO 时间，价格口径必须和资产注册表一致。修正同一预测家族须用新 ID、更新的发布时间及 `supersedes` 指向上版，旧版不能覆盖、不能重复计样本。原文只说“看好”而没有明确目标价和时点时，不要捏造资产预测。
+
+目标日结束后才回评，只使用台账中同资产、同口径且在目标日或其之前最多 5 日的核实收盘价。缺价则 `assess-due` 返回 skipped，不判对错；情景参数也不回评。价格后续修订会追加新的回评版本，旧值保留。误差定义为 `原目标价 / 实际价 - 1`，历史平均偏向按预测者、资产、预测期限分别计算；前瞻记录与历史回填分开显示，样本少于 30 不排名。修正价仅在同一预测者/资产/期限至少 **5 条已回评**历史记录时计算：`原目标价 / (1 + 平均有符号偏向)`。误差带按历史平均绝对百分比误差给示意范围，**不是概率或置信区间**。`record-adjusted` 将修正快照及所用回评 ID 入库，可审计且不会覆盖原始预测。未获得并逐条核对执行端原有历史准确率档案，因此此仓库**没有预置任何“高盛最准”等排名或黄金平均误差数字**。
+
+执行端晨报只摘取当天重点：最新有来源的价格、真正新增或修订的目标预测、到期回评及修正价变化；没有真实价格/样本时明确写缺口。采集事件和研究台账是两套数据库，不能因为社交帖子入库就自动把它当成可验证预测。此工具不设置每日 08:00 调度，也不发送晨报。
+
+工作日目标日若缺当天收盘价，自动回评会跳过；节假日需人工核对适用的上一个交易日。对于未复权股票，拆股等公司行动会改变每股价格口径，执行端在回评前还须核对并调整原目标价的可比性，不能把拆股造成的价差当成分析师误差。

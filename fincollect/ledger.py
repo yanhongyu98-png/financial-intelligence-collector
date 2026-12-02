@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-COLLECTIONS = ("intelligence", "predictions", "trends", "opportunities", "assessments", "runs")
+COLLECTIONS = ("intelligence", "predictions", "trends", "opportunities", "assessments", "runs",
+               "asset_prices", "asset_forecasts", "price_assessments", "adjusted_targets")
 
 
 def utcnow():
@@ -38,6 +39,9 @@ def records(db, name):
 
 
 def validate(db, name, item):
+    if name in ("asset_prices", "asset_forecasts", "price_assessments", "adjusted_targets"):
+        from .market import validate_record
+        return validate_record(db, name, item)
     required = {
         "intelligence": ("id", "topic", "published_at", "source_urls", "summary", "speed_score", "scale_score"),
         "predictions": ("id", "prediction_family_id", "institution", "domain", "prediction_type", "horizon_bucket", "published_at", "due_at", "claim", "metric", "baseline", "success_rule", "source_urls"),
@@ -146,6 +150,7 @@ def statistics(db, as_of=None):
 
 
 def context(db):
+    from .market import latest_prices, adjusted_targets
     assessed = {a["prediction_id"] for a in records(db, "assessments")}
     now = datetime.now(timezone.utc)
     return {
@@ -155,6 +160,8 @@ def context(db):
         "recent_trends": records(db, "trends")[-40:],
         "recent_opportunities": records(db, "opportunities")[-40:],
         "institution_stats": statistics(db),
+        "asset_prices": latest_prices(db),
+        "adjusted_targets": adjusted_targets(db),
     }
 
 
@@ -163,13 +170,25 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path(".data/research.sqlite3"))
+    parser.add_argument("--assets-config", type=Path, default=Path("config/assets.json"))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init")
     sub.add_parser("context")
     sub.add_parser("stats")
+    sub.add_parser("assets", help="List configured tracked assets")
+    sub.add_parser("prices", help="Latest verified closes and day changes")
+    sub.add_parser("forecast-stats", help="Asset forecast error and bias by forecaster")
+    sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
+    sub.add_parser("assess-due", help="Assess matured base targets against stored closes")
+    sub.add_parser("derive-gold", help="Convert same-date USD/oz gold and USD/CNY to CNY/g")
+    sub.add_parser("record-adjusted", help="Append auditable adjusted-target snapshots")
+    csv_import = sub.add_parser("price-csv", help="Import reviewed daily prices with original source URLs")
+    csv_import.add_argument("file", type=Path)
     p = sub.add_parser("ingest")
     p.add_argument("bundle", type=Path)
     args = parser.parse_args()
+    from . import market
+    market.ASSETS_CONFIG = args.assets_config
     db = connect(args.db)
     try:
         if args.command == "init":
@@ -178,6 +197,18 @@ def main():
             result = ingest(db, json.loads(args.bundle.read_text(encoding="utf-8-sig")))
         elif args.command == "stats":
             result = statistics(db)
+        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "assess-due", "derive-gold", "record-adjusted", "price-csv"):
+            from . import market
+            result = {
+                "assets": lambda: market.load_assets(),
+                "prices": lambda: market.latest_prices(db),
+                "forecast-stats": lambda: market.forecast_stats(db),
+                "adjusted": lambda: market.adjusted_targets(db),
+                "assess-due": lambda: market.assess_due(db),
+                "derive-gold": lambda: market.derive_gold(db),
+                "record-adjusted": lambda: market.record_adjusted(db),
+                "price-csv": lambda: market.import_price_csv(db, args.file),
+            }[args.command]()
         else:
             result = context(db)
         print(json.dumps(result, ensure_ascii=False, indent=2))

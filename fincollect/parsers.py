@@ -138,6 +138,36 @@ def parse_xml(body, source):
     return dedupe(items)
 
 
+def parse_bsky(body, source):
+    """Index only posts authored by the configured, website-verified account."""
+    data = json.loads(body)
+    if not isinstance(data.get("feed"), list):
+        raise ValueError("Bluesky author feed has no posts array")
+    items = []
+    for entry in data["feed"]:
+        post = entry.get("post", {})
+        author = post.get("author", {})
+        uri = post.get("uri", "")
+        record = post.get("record", {})
+        if (author.get("did") != source["actor_did"] or
+                author.get("handle") != source["actor"] or
+                not uri.startswith(f'at://{source["actor_did"]}/app.bsky.feed.post/') or
+                entry.get("reason")):
+            continue  # Reposts and other authors are not first-party statements.
+        rkey = uri.rsplit("/", 1)[-1]
+        if not re.fullmatch(r"[a-zA-Z0-9]+", rkey):
+            continue
+        title = record.get("text", "").strip()
+        if not title:
+            continue
+        url = f'https://bsky.app/profile/{source["actor"]}/post/{rkey}'
+        item = make_item(url, title[:500], source["url"],
+                         summary=title, published=record.get("createdAt"))
+        if allowed(item["url"], source):
+            items.append(item)
+    return dedupe(items)
+
+
 class Listing(HTMLParser):
     def __init__(self, source):
         super().__init__(convert_charrefs=True)
@@ -187,6 +217,8 @@ def dedupe(items):
 
 
 def parse(body, source):
+    if source["kind"] == "bsky":
+        return parse_bsky(body, source)
     if source["kind"] in ("feed", "sitemap"):
         return parse_xml(body, source)
     p = Listing(source)

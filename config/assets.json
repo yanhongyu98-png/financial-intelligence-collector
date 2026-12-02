@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {"id":"sp500","name":"标普 500","symbol":"SP500","currency":"USD","unit":"index_points","quote_type":"official_close","market":"US"},
+    {"id":"nasdaq_composite","name":"纳斯达克综合","symbol":"NASDAQCOM","currency":"USD","unit":"index_points","quote_type":"official_close","market":"US"},
+    {"id":"nvda","name":"英伟达","symbol":"NVDA","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"msft","name":"微软","symbol":"MSFT","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"googl","name":"Alphabet A","symbol":"GOOGL","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"amzn","name":"亚马逊","symbol":"AMZN","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"meta","name":"Meta","symbol":"META","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"aapl","name":"苹果","symbol":"AAPL","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"avgo","name":"博通","symbol":"AVGO","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"amd","name":"AMD","symbol":"AMD","currency":"USD","unit":"share","quote_type":"unadjusted_close","market":"US"},
+    {"id":"tsm","name":"台积电美股 ADR","symbol":"TSM","currency":"USD","unit":"adr","quote_type":"unadjusted_close","market":"US"},
+    {"id":"asml","name":"ASML 美股 ADR","symbol":"ASML","currency":"USD","unit":"adr","quote_type":"unadjusted_close","market":"US"},
+    {"id":"xauusd","name":"黄金现货（美元/盎司）","symbol":"XAUUSD","currency":"USD","unit":"troy_ounce","quote_type":"spot_reference","market":"GLOBAL"},
+    {"id":"usdcny","name":"美元/人民币汇率","symbol":"USDCNY","currency":"CNY","unit":"usd","quote_type":"fx_reference","market":"GLOBAL"},
+    {"id":"xaucnyg","name":"黄金现货折算（人民币/克）","symbol":"XAUCNYG","currency":"CNY","unit":"gram","quote_type":"derived_spot_reference","market":"GLOBAL"}
+  ]
+}

@@ -20,6 +20,8 @@
 - 一个来源失败不阻断其他来源；空列表、网络错误、robots 限制与“没有变化”分别报告。
 - JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
 - 预测台账保留原始记录，到期再评分；待验证和无法评分的预测不算入命中率，历史回填和前瞻记录分开统计。
+- 索引公开讲话、采访及官网核对过的公开社交账号帖子；全量事件留存，速览仅标待复核的重点候选。
+- 可导入带原文链接的关注资产每日价格，记录具名分析师目标价、到期回评和有样本门槛的历史偏向修正；口径见[公开发言与关注资产台账](docs/MARKET_LEDGER.md)。
 
 **未实现**：自动下载/解析完整 PDF、登录/付费研报、通用 JavaScript 浏览器爬取、语义共识聚类、自动投资建议、邮件/微信推送。所有原文仍需由下游分析者核实。
 
@@ -93,8 +95,11 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 | `a16z-content` | a16z 文章和播客列表 |
 | `sec-press` | SEC 新闻 RSS，若 robots 或访问受限会报错 |
 | `bis-research` | BIS / FSI 研究出版物 RSS |
+| `fed-speeches` | 美联储官方讲话 RSS |
+| `ecb-voices` | 欧洲央行官方公开讲话与采访 RSS |
+| `fed-bluesky` | 美联储官网所列官方 Bluesky 账号公开帖子 |
 
-来源配置在 [`config/sources.json`](config/sources.json)。这11个入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。
+来源配置在 [`config/sources.json`](config/sources.json)。这些入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。价格表目前需要执行端提供经核实的 CSV，**不会自动下载全市场行情**；缺价不以旧值充当今天价格。
 
 本站地图标题可能从 URL 推断（`title_source=url_slug`），`modified_at` 是修改时间，不是发布日期。没有可靠发布日期时 `published_at=null`，不使用首次发现时间代替。
 
