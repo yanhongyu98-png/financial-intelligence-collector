@@ -188,7 +188,7 @@ def validate_record(db, name, item):
             raise ValueError("Adjustment references missing assessments")
         peers = [(forecast_by_id[assessments[i]["forecast_id"]], assessments[i]) for i in ids]
         if any(f["forecaster_id"] != forecast["forecaster_id"] or f["asset"] != forecast["asset"] or
-               horizon(f) != horizon(forecast) or timestamp(a["assessed_at"]) > timestamp(item["calculated_at"])
+               not comparable_horizon(f, forecast) or timestamp(a["assessed_at"]) > timestamp(item["calculated_at"])
                for f, a in peers):
             raise ValueError("Adjustment profile mixes forecasters, assets, horizons or future assessments")
         bias = sum(a["signed_bias"] for _, a in peers) / len(peers)
@@ -217,8 +217,16 @@ def latest_prices(db):
 
 
 def horizon(forecast):
-    days = (day(forecast["target_date"]) - datetime.fromisoformat(forecast["published_at"].replace("Z", "+00:00")).date()).days
+    days = horizon_days(forecast)
     return "under_3m" if days < 93 else "3m_to_1y" if days <= 366 else "over_1y"
+
+
+def horizon_days(forecast):
+    return (day(forecast["target_date"]) - datetime.fromisoformat(forecast["published_at"].replace("Z", "+00:00")).date()).days
+
+
+def comparable_horizon(left, right):
+    return horizon(left) == horizon(right) and abs(horizon_days(left) - horizon_days(right)) <= 60
 
 
 def forecast_stats(db):
@@ -259,7 +267,7 @@ def adjusted_targets(db):
         if forecast["scenario_kind"] != "base_target" or forecast["id"] in assessments or day(forecast["target_date"]) < datetime.now(timezone.utc).date():
             continue
         peers = [(forecasts[pid], a) for pid, a in assessments.items() if pid in forecasts]
-        peers = [(f, a) for f, a in peers if f["forecaster_id"] == forecast["forecaster_id"] and f["asset"] == forecast["asset"] and horizon(f) == horizon(forecast)]
+        peers = [(f, a) for f, a in peers if f["forecaster_id"] == forecast["forecaster_id"] and f["asset"] == forecast["asset"] and comparable_horizon(f, forecast)]
         n = len(peers)
         bias = sum(a["signed_bias"] for _, a in peers) / n if n else None
         mae = sum(a["absolute_percentage_error"] for _, a in peers) / n if n else None
@@ -272,6 +280,58 @@ def adjusted_targets(db):
                        "assessment_ids": [a["id"] for _, a in peers],
                        "status": "calculated" if corrected is not None else "insufficient_history",
                        "note": "误差带为历史平均绝对误差的示意范围，不是统计置信区间；不做跨资产合成。"})
+    return result
+
+
+def consensus_targets(db):
+    """Combine same-date targets only when each included forecaster has a track record."""
+    forecasts = {r["id"]: r for r in active_forecasts(db)}
+    adjusted = {r["forecast_id"]: r for r in adjusted_targets(db)}
+    groups = {}
+    for forecast in forecasts.values():
+        row = adjusted.get(forecast["id"])
+        if row is None:
+            continue
+        key = (forecast["asset"], forecast["target_date"], forecast["currency"],
+               forecast["unit"], forecast["quote_type"])
+        groups.setdefault(key, []).append((forecast, row))
+    result = []
+    for key, entries in sorted(groups.items()):
+        # One institution contributes at most one view. Multiple teams from the
+        # same bank are not independent votes; prefer the latest publication.
+        by_institution = {}
+        for forecast, row in entries:
+            institution = forecast["institution"].strip().casefold()
+            prior = by_institution.get(institution)
+            if prior is None or forecast["published_at"] > prior[0]["published_at"]:
+                by_institution[institution] = (forecast, row)
+        entries = sorted(by_institution.values(), key=lambda pair: pair[0]["institution"])
+        components = []
+        for forecast, row in entries:
+            n = row["resolved_sample_size"]
+            mae = row["mean_absolute_percentage_error"]
+            # Shrink small samples and avoid an infinite weight for zero error.
+            strength = n / (n + 10) / (0.05 + mae) if row["adjusted_target"] is not None else None
+            components.append({"forecast_id": forecast["id"], "institution": forecast["institution"],
+                               "forecaster_id": forecast["forecaster_id"], "published_at": forecast["published_at"],
+                               "raw_target": row["raw_target"], "adjusted_target": row["adjusted_target"],
+                               "mean_signed_bias": row["mean_signed_bias"], "mean_absolute_percentage_error": mae,
+                               "resolved_sample_size": n, "historical_backfill_samples": row["historical_backfill_samples"],
+                               "assessment_ids": row["assessment_ids"], "source_urls": forecast["source_urls"],
+                               "weight": strength})
+        eligible = [c for c in components if c["weight"] is not None]
+        total_weight = sum(c["weight"] for c in eligible)
+        enough = len(eligible) >= 2
+        for component in components:
+            component["weight"] = component["weight"] / total_weight if enough and component["weight"] is not None and total_weight else None
+        result.append({"asset": key[0], "target_date": key[1], "currency": key[2],
+                       "unit": key[3], "quote_type": key[4],
+                       "raw_equal_weight_mean": sum(c["raw_target"] for c in components) / len(components),
+                       "own_estimate": sum(c["adjusted_target"] * c["weight"] for c in eligible) if enough else None,
+                       "status": "calculated" if enough else "insufficient_verified_history",
+                       "eligible_institutions": len(eligible), "institutions": len(components),
+                       "components": components,
+                       "method": "Per forecaster/asset/horizon: target/(1+mean signed bias); institutional weight proportional to [n/(n+10)]/[0.05+historical MAPE]. At least 5 assessed forecasts per forecaster and 2 independent institutions. Raw mean is not a calibrated estimate."})
     return result
 
 

@@ -126,6 +126,59 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(market.record_adjusted(self.db)["adjusted_targets"], 0)
         self.assertEqual(len(ledger.records(self.db, "adjusted_targets")), 1)
 
+    def test_consensus_keeps_raw_mean_separate_without_verified_history(self):
+        target = self.today + timedelta(days=30)
+        first = self.forecast("bank-a", target, 8500, institution="Bank A", forecaster_id="a")
+        second = self.forecast("bank-b", target, 8700, institution="Bank B", forecaster_id="b")
+        ledger.ingest(self.db, {"asset_forecasts": [first, second]})
+        row = market.consensus_targets(self.db)[0]
+        self.assertEqual(row["raw_equal_weight_mean"], 8600)
+        self.assertIsNone(row["own_estimate"])
+        self.assertEqual(row["status"], "insufficient_verified_history")
+
+    def test_consensus_counts_one_vote_per_institution(self):
+        target = self.today + timedelta(days=30)
+        same_bank = [self.forecast("team-one", target, 8000, institution="Bank A", forecaster_id="a1",
+                                   publication=self.today - timedelta(days=29)),
+                     self.forecast("team-two", target, 9000, institution="Bank A", forecaster_id="a2",
+                                   publication=self.today - timedelta(days=20))]
+        other_bank = self.forecast("other", target, 8500, institution="Bank B", forecaster_id="b")
+        ledger.ingest(self.db, {"asset_forecasts": same_bank + [other_bank]})
+        row = market.consensus_targets(self.db)[0]
+        self.assertEqual(row["institutions"], 2)
+        self.assertEqual(row["raw_equal_weight_mean"], 8750)
+
+    def test_consensus_corrects_bias_and_downweights_larger_errors(self):
+        forecasts, prices = [], []
+        for n in range(5):
+            target = self.today - timedelta(days=50 + n * 40)
+            prices.append(self.price("sp500", target, 100))
+            forecasts.extend([
+                self.forecast(f"a-old-{n}", target, 130, institution="Bank A", forecaster_id="a"),
+                self.forecast(f"b-old-{n}", target, 80, institution="Bank B", forecaster_id="b"),
+            ])
+        long_target = self.today - timedelta(days=310)
+        prices.append(self.price("sp500", long_target, 100))
+        forecasts.append(self.forecast("a-long-horizon", long_target, 130, institution="Bank A",
+                                       forecaster_id="a", publication=long_target - timedelta(days=730)))
+        future = self.today + timedelta(days=30)
+        forecasts.extend([
+            self.forecast("a-new", future, 130, institution="Bank A", forecaster_id="a"),
+            self.forecast("b-new", future, 80, institution="Bank B", forecaster_id="b"),
+        ])
+        ledger.ingest(self.db, {"asset_prices": prices, "asset_forecasts": forecasts})
+        self.assertEqual(market.assess_due(self.db)["assessed"], 11)
+        row = market.consensus_targets(self.db)[0]
+        self.assertEqual(row["status"], "calculated")
+        self.assertEqual(row["eligible_institutions"], 2)
+        self.assertEqual(row["raw_equal_weight_mean"], 105)
+        self.assertAlmostEqual(row["own_estimate"], 100)
+        a, b = row["components"]
+        self.assertAlmostEqual(a["adjusted_target"], 100)
+        self.assertAlmostEqual(b["adjusted_target"], 100)
+        self.assertEqual(a["resolved_sample_size"], 5)
+        self.assertLess(a["weight"], b["weight"])
+
     def test_csv_import_deduplicates_and_retains_source(self):
         path = Path(self.temp.name) / "prices.csv"
         row = {"asset": "sp500", "trade_date": str(self.today - timedelta(days=1)), "close": "100",
