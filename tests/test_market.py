@@ -89,6 +89,27 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(len(ledger.records(self.db, "price_assessments")), 2)
         self.assertAlmostEqual(market.forecast_stats(self.db)[0]["mean_signed_bias"], 110 / 105 - 1)
 
+    def test_unadjusted_share_requires_reviewed_split_comparison(self):
+        target = self.today - timedelta(days=1)
+        spec = market.registry()["nvda"]
+        forecast = self.forecast("share-target", target, 1000)
+        forecast.update(asset="nvda", currency=spec["currency"], unit=spec["unit"],
+                        quote_type=spec["quote_type"])
+        price = self.price("nvda", target, 100)
+        ledger.ingest(self.db, {"asset_prices": [price], "asset_forecasts": [forecast]})
+        outcome = market.assess_due(self.db)
+        self.assertEqual(outcome["assessed"], 0)
+        self.assertIn("split factor", outcome["skipped"][0]["reason"])
+        assessment = {"id": "checked-share", "forecast_id": forecast["id"],
+                      "price_id": price["id"], "actual_close": 100, "actual_trade_date": str(target),
+                      "assessed_at": datetime.now(timezone.utc).isoformat(), "comparison_factor": 10,
+                      "comparable_target": 100, "signed_bias": 0,
+                      "absolute_percentage_error": 0, "source_urls": [URL],
+                      "comparison_source_urls": ["https://example.org/splits"]}
+        ledger.ingest(self.db, {"price_assessments": [assessment]})
+        self.assertEqual(market.forecast_stats(self.db)[0]["resolved_sample_size"], 1)
+        self.assertEqual(market.forecast_stats(self.db)[0]["mean_signed_bias"], 0)
+
     def test_five_assessed_samples_enable_auditable_adjustment(self):
         forecasts, prices = [], []
         for n in range(5):
