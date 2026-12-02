@@ -1,5 +1,6 @@
 """Exercise real stdlib HTTP framing with deterministic in-memory sockets."""
 import gzip
+import hashlib
 import http.client
 import io
 import json
@@ -10,15 +11,31 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fincollect import store
 from fincollect.collector import collect
-from fincollect.http import Client, FetchError
+from fincollect.http import Client, FetchError, MISSING_INTERMEDIATE
 
 
 URL = "https://example.org/feed"
+
+
+class CertificateChainTests(unittest.TestCase):
+    def test_bundled_public_intermediate_has_expected_fingerprint(self):
+        pem = MISSING_INTERMEDIATE.read_text(encoding="ascii")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+        self.assertEqual(hashlib.sha256(der).hexdigest(),
+                         "4102bb08b7ea19e567eb6710384c540afdad993af0d9dfbf91ca6273755b8ba0")
+
+    def test_client_keeps_peer_and_hostname_verification(self):
+        client = Client()
+        context = next(handler._context for handler in client.opener.handlers
+                       if isinstance(handler, urllib.request.HTTPSHandler))
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
 
 
 class FragmentedBuffer(io.BytesIO):

@@ -16,7 +16,9 @@
 
 查询命令以只读方式打开已有采集数据库，不创建空库。`backup --out FILE` 和 `--db NEW_FILE restore --from BACKUP` 只向新目标发布经过校验的 SQLite 快照；不覆盖已有目标。备份/恢复过程在目标目录建立临时文件，结束时清理；强制杀死进程可能留下 `.snapshot-*` 临时文件。已备份的数据仍需由执行端保存到可靠存储。
 
-HTML 只由 Python HTMLParser 提取文字与配置选定字段；橡树的 data-items 用 JSON 解析。绝不 eval 网页 JavaScript，不执行网页命令。XML 含 DTD/ENTITY 时拒绝，单响应最多5MB，默认一次重试、每主机请求间隔至少1秒。TLS 验证保持开启；可用 `--ca-file` 指定经过信任的证书链。
+HTML 只由 Python HTMLParser 提取文字与配置选定字段；橡树的 data-items 用 JSON 解析。绝不 eval 网页 JavaScript，不执行网页命令。XML 含 DTD/ENTITY 时拒绝，单响应最多5MB，默认一次重试、每主机请求间隔至少1秒。TLS 验证保持开启；可用 `--ca-file` 指定经过信任的证书链。欧洲央行站点曾省略 Sectigo Public Server Authentication CA OV E36 中间证书，包内仅补入该公开中间证书（DER SHA-256 `4102bb08b7ea19e567eb6710384c540afdad993af0d9dfbf91ca6273755b8ba0`，来自证书 AIA `http://crt.sectigo.com/SectigoPublicServerAuthenticationCAOVE36.crt`）；仍须由默认或指定 CA 包信任根证书，主机名验证不变。
+
+SEC 新闻 RSS 如因 robots.txt 或访问政策受阻，保持失败状态。《联邦公报》SEC 机构 API 是独立的官方规则与通知索引，不代表 SEC 新闻稿已恢复，也不尝试绕过 SEC 限制。
 
 正文分段读取；HTTP 分块不完整、Content-Length 不足及读取连接错误计入同一有限重试预算。重试丢弃前次正文，持续失败不会缓存部分 robots 策略或导入部分文章。无长度且由断开连接界定结尾的响应无法仅凭传输层判定是否完整。
 

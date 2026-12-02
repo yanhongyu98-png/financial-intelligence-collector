@@ -13,6 +13,7 @@ SOURCE_NAMES = {
     "jpmorgan-featured": "摩根大通", "jpmorgan-sitemap": "摩根大通",
     "gold-research": "世界黄金协会", "a16z-content": "a16z",
     "sec-press": "SEC", "bis-research": "国际清算银行",
+    "sec-federal-register": "美国《联邦公报》·SEC 文件",
     "fed-speeches": "美联储讲话", "ecb-voices": "欧洲央行访谈/讲话",
     "fed-bluesky": "美联储官方社交账号",
 }

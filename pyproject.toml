@@ -14,3 +14,6 @@ fincollect = "fincollect.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["fincollect*"]
+
+[tool.setuptools.package-data]
+fincollect = ["certs/*.pem"]
