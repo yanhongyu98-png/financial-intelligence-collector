@@ -152,7 +152,17 @@ def validate_record(db, name, item):
             raise ValueError("Actual close differs from referenced price")
         if item.get("actual_trade_date") != price["trade_date"]:
             raise ValueError("Assessment trade date differs from referenced price")
-        bias = forecast["target_price"] / actual - 1
+        if price["quote_type"] == "unadjusted_close":
+            factor = number(item.get("comparison_factor"), "comparison_factor")
+            source_urls({"source_urls": item.get("comparison_source_urls")})
+        else:
+            factor = 1.0
+            if item.get("comparison_factor") not in (None, 1, 1.0):
+                raise ValueError("Only unadjusted shares may need a split comparison factor")
+        comparable_target = forecast["target_price"] / factor
+        if abs(item.get("comparable_target", -1) - comparable_target) > 1e-9:
+            raise ValueError("Comparable target does not match original target and split factor")
+        bias = comparable_target / actual - 1
         if abs(item.get("signed_bias", 9) - bias) > 1e-9 or abs(item.get("absolute_percentage_error", 9) - abs(bias)) > 1e-9:
             raise ValueError("Assessment error is not reproducible")
         previous = latest_by_key(db, name, lambda r: r["forecast_id"]).get(forecast["id"])
@@ -279,7 +289,7 @@ def record_adjusted(db):
                         "adjusted_price": row["adjusted_target"], "illustrative_band": row["illustrative_band"],
                         "mean_signed_bias": row["mean_signed_bias"], "mean_absolute_percentage_error": row["mean_absolute_percentage_error"],
                         "assessment_ids": row["assessment_ids"],
-                        "source_urls": list(dict.fromkeys(forecast["source_urls"] + [u for i in row["assessment_ids"] for u in assessed[i]["source_urls"]]))})
+                        "source_urls": list(dict.fromkeys(forecast["source_urls"] + [u for i in row["assessment_ids"] for u in assessed[i]["source_urls"] + assessed[i].get("comparison_source_urls", [])]))})
     # Stable IDs mean reruns must not change their payload. Omit existing snapshots.
     prior = {r["id"] for r in records(db, "adjusted_targets")}
     return ingest(db, {"adjusted_targets": [e for e in entries if e["id"] not in prior]})
@@ -304,6 +314,9 @@ def assess_due(db):
         if day(forecast["target_date"]).weekday() < 5 and price["trade_date"] != forecast["target_date"]:
             skipped.append({"forecast_id": forecast["id"], "reason": "No target-day close; weekday market holidays require manual review"})
             continue
+        if price["quote_type"] == "unadjusted_close":
+            skipped.append({"forecast_id": forecast["id"], "reason": "Unadjusted shares require a reviewed split factor and corporate-action source; ingest assessment manually"})
+            continue
         previous = existing.get(forecast["id"])
         if previous and previous["price_id"] == price["id"]:
             continue
@@ -311,6 +324,7 @@ def assess_due(db):
         ident = "pa-" + hashlib.sha256(f'{forecast["id"]}:{price["id"]}'.encode()).hexdigest()[:24]
         generated.append({"id": ident, "forecast_id": forecast["id"], "assessed_at": utcnow(),
                           "price_id": price["id"], "actual_close": price["close"], "actual_trade_date": price["trade_date"],
+                          "comparable_target": forecast["target_price"],
                           "signed_bias": bias, "absolute_percentage_error": abs(bias), "source_urls": price["source_urls"]})
         if previous:
             generated[-1]["supersedes"] = previous["id"]
