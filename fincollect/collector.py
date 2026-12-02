@@ -29,8 +29,17 @@ def load_config(path):
             raise ValueError("Source IDs must be unique lowercase slugs")
         ids.add(source["id"])
         canonical_url(source["url"])
-        if source["kind"] not in ("feed", "sitemap", "html", "oaktree", "bsky"):
+        if source["kind"] not in ("feed", "sitemap", "html", "oaktree", "bsky", "federal_register"):
             raise ValueError("Unsupported source kind")
+        if source["kind"] == "federal_register":
+            endpoint = urlsplit(source["url"])
+            query = parse_qs(endpoint.query, keep_blank_values=True)
+            if (endpoint.scheme != "https" or endpoint.netloc != "www.federalregister.gov" or
+                    endpoint.path != "/api/v1/documents.json" or
+                    query != {"conditions[agencies][]": ["securities-and-exchange-commission"],
+                              "per_page": ["100"], "order": ["newest"]} or
+                    source.get("allowed_hosts") != ["www.federalregister.gov"]):
+                raise ValueError("Federal Register source must use the bounded SEC agency API")
         if source["kind"] == "bsky":
             endpoint = urlsplit(source["url"])
             query = parse_qs(endpoint.query, keep_blank_values=True)

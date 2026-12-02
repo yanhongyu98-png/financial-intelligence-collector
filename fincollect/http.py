@@ -10,12 +10,14 @@ import urllib.error
 import urllib.request
 import zlib
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 from .parsers import canonical_url
 
 USER_AGENT = "FinancialIntelligenceCollector/0.1 (public research metadata; no account access)"
+MISSING_INTERMEDIATE = Path(__file__).resolve().parent / "certs" / "sectigo-public-server-authentication-ca-ov-e36.pem"
 
 
 class FetchError(RuntimeError):
@@ -47,7 +49,11 @@ class Client:
         if any(net.version != 4 or not net.subnet_of(benchmark) for net in self.fake_ip_networks):
             raise ValueError("fake-IP CIDRs must be IPv4 subnets within 198.18.0.0/15")
         self.last, self.robots, self.crawl_delays = {}, {}, {}
-        self.opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca_file)))
+        context = ssl.create_default_context(cafile=ca_file)
+        # ECB currently omits this public intermediate from its TLS handshake.
+        # The system-trusted root is still required; hostname checks remain on.
+        context.load_verify_locations(cafile=MISSING_INTERMEDIATE)
+        self.opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
 
     def _validate(self, url):
         url = canonical_url(url)

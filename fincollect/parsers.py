@@ -168,6 +168,34 @@ def parse_bsky(body, source):
     return dedupe(items)
 
 
+def parse_federal_register(body, source):
+    """Index SEC-authored notices/rules, never equate them with SEC press releases."""
+    data = json.loads(body)
+    if not isinstance(data.get("results"), list):
+        raise ValueError("Federal Register API has no results array")
+    items = []
+    for record in data["results"]:
+        if not isinstance(record, dict):
+            continue
+        agencies = record.get("agencies")
+        if not isinstance(agencies, list) or not any(
+                isinstance(agency, dict) and agency.get("id") == 466 for agency in agencies):
+            continue
+        url, title = record.get("html_url"), record.get("title")
+        if not isinstance(url, str) or not isinstance(title, str) or not title.strip():
+            continue
+        try:
+            item = make_item(url, title, source["url"],
+                             summary=f'{record.get("type") or "Federal Register document"}: {record.get("abstract") or ""}',
+                             published=record.get("publication_date"))
+        except ValueError:
+            continue
+        if allowed(item["url"], source):
+            item["document_number"] = record.get("document_number")
+            items.append(item)
+    return dedupe(items)
+
+
 class Listing(HTMLParser):
     def __init__(self, source):
         super().__init__(convert_charrefs=True)
@@ -219,6 +247,8 @@ def dedupe(items):
 def parse(body, source):
     if source["kind"] == "bsky":
         return parse_bsky(body, source)
+    if source["kind"] == "federal_register":
+        return parse_federal_register(body, source)
     if source["kind"] in ("feed", "sitemap"):
         return parse_xml(body, source)
     p = Listing(source)

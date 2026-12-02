@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fincollect import store
-from fincollect.collector import collect, export_report, locked
+from fincollect.collector import collect, export_report, locked, load_config
 from fincollect.http import Client, FetchError, Response, RobotsDenied
 from fincollect.parsers import parse, canonical_url, article_metadata, parsed_date
 
@@ -31,6 +31,29 @@ class FakeClient:
 
 
 class ParserTests(unittest.TestCase):
+    def test_federal_register_indexes_only_sec_documents(self):
+        source = next(s for s in load_config("config/sources.json") if s["id"] == "sec-federal-register")
+        good = {"title": "SEC final rule", "html_url": "https://www.federalregister.gov/documents/2026/12/02/example",
+                "publication_date": "2026-12-02", "type": "Rule", "abstract": "A test abstract.",
+                "document_number": "2026-12345", "agencies": [{"id": 466}]}
+        records = [good, dict(good, agencies=[{"id": 1}], html_url="https://www.federalregister.gov/documents/other"),
+                   dict(good, agencies=None), dict(good, html_url="https://example.org/documents/foreign")]
+        items = parse(json.dumps({"results": records}).encode(), source)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["published_at"], "2026-12-02")
+        self.assertEqual(items[0]["document_number"], "2026-12345")
+        with self.assertRaisesRegex(ValueError, "results array"):
+            parse(b'{}', source)
+
+    def test_federal_register_rejects_unbounded_endpoint(self):
+        source = next(s for s in load_config("config/sources.json") if s["id"] == "sec-federal-register")
+        source["url"] = source["url"].replace("per_page=100", "per_page=1000")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "bounded SEC agency API"):
+                load_config(path)
+
     def test_rss_dates_and_tracking(self):
         items = parse(feed(), SOURCE)
         self.assertEqual(items[0]["url"], "https://example.org/articles/one")

@@ -16,6 +16,7 @@
 - URL 规范化、来源内去重、首次基线、后续新增/更新、历史版本、发现事件游标。
 - SQLite 持久化、ETag / Last-Modified、超时、有限重试、请求间隔、robots.txt 检查、验证 TLS。
 - 有大小限制的 gzip 传输/解压；受信任 fake-IP 代理环境可显式配置 DNS 网段，默认仍只允许公网。
+- 欧洲央行入口缺少的公开中间证书已随包提供；系统根证书信任与主机名验证继续生效。
 - 离线来源健康检查、仅重试失败来源、事件分页与固定游标、经完整性校验的数据库备份/恢复。
 - 一个来源失败不阻断其他来源；空列表、网络错误、robots 限制与“没有变化”分别报告。
 - JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
@@ -94,12 +95,13 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 | `gold-research` | 世界黄金协会研究列表 |
 | `a16z-content` | a16z 文章和播客列表 |
 | `sec-press` | SEC 新闻 RSS，若 robots 或访问受限会报错 |
+| `sec-federal-register` | 美国《联邦公报》SEC 规则与通知，官方 API 最新 100 条；不等同于 SEC 新闻稿，发布日期可能晚于 SEC 原始行动 |
 | `bis-research` | BIS / FSI 研究出版物 RSS |
 | `fed-speeches` | 美联储官方讲话 RSS |
 | `ecb-voices` | 欧洲央行官方公开讲话与采访 RSS |
 | `fed-bluesky` | 美联储官网所列官方 Bluesky 账号公开帖子 |
 
-来源配置在 [`config/sources.json`](config/sources.json)。这些入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。价格表目前需要执行端提供经核实的 CSV，**不会自动下载全市场行情**；缺价不以旧值充当今天价格。
+来源配置在 [`config/sources.json`](config/sources.json)。SEC 官网若拒绝自动访问，`sec-press` 仍明确显示失败；《联邦公报》只补充监管文件索引，不能填补新闻稿覆盖。这些入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。价格表目前需要执行端提供经核实的 CSV，**不会自动下载全市场行情**；缺价不以旧值充当今天价格。
 
 本站地图标题可能从 URL 推断（`title_source=url_slug`），`modified_at` 是修改时间，不是发布日期。没有可靠发布日期时 `published_at=null`，不使用首次发现时间代替。
 
@@ -139,7 +141,7 @@ Actions 的数据库快照保存在有期限的 artifact，**不应作为长期�
 
 ## 添加来源
 
-复制同类型源，给唯一 `id`、名称、类别、HTTPS `url`；`kind` 选 `feed`、`sitemap`、`html` 或 `oaktree`。HTML 使用 `include_url` / `exclude_url` 正则及可选 `link_class` 精确过滤，避免把导航菜单当文章。先单源试跑并核查输出，再纳入日程。
+复制同类型源，给唯一 `id`、名称、类别、HTTPS `url`；`kind` 选 `feed`、`sitemap`、`html` 或 `oaktree`。联邦公报 SEC API 使用受限的专用 `federal_register` 类型。HTML 使用 `include_url` / `exclude_url` 正则及可选 `link_class` 精确过滤，避免把导航菜单当文章。先单源试跑并核查输出，再纳入日程。
 
 默认只接受源站同域的文章 URL；确有公开 CDN/PDF 链接时在 `allowed_hosts` 显式列出。配置是可信维护者输入，不能允许不可信网页修改配置。修改源配置会清除该源的 HTTP 条件缓存并重新建立覆盖基线。
 
