@@ -13,6 +13,8 @@ SOURCE_NAMES = {
     "jpmorgan-featured": "摩根大通", "jpmorgan-sitemap": "摩根大通",
     "gold-research": "世界黄金协会", "a16z-content": "a16z",
     "sec-press": "SEC", "bis-research": "国际清算银行",
+    "fed-speeches": "美联储讲话", "ecb-voices": "欧洲央行访谈/讲话",
+    "fed-bluesky": "美联储官方社交账号",
 }
 
 
@@ -51,7 +53,8 @@ def view(report):
         notes.append("首次收录包含历史资料，不代表今天发布。")
     groups, remaining = [], 20
     for kind, heading in (("new", "新发现"), ("updated", "资料更新"), ("baseline", "首次收录")):
-        items = sorted((i for i in report["items"] if i["change"] == kind),
+        items = sorted((i for i in report["items"] if i["change"] == kind and
+                        (not i.get("brief_review_required") or i.get("brief_candidate"))),
                        key=lambda i: i.get("published_at") or i.get("modified_at") or "", reverse=True)
         rows = []
         for item in items[:remaining]:
@@ -60,6 +63,8 @@ def view(report):
             title = metadata.get("title") or item["title"]
             if item["title_source"] == "url_slug" and not metadata.get("title"):
                 title += "（标题待核实）"
+            if item.get("brief_review_required"):
+                title += "（简报候选，待核原文）"
             rows.append({"title": text(title), "source": source_name(item["source_id"], item["source_name"]),
                          "url": quote(canonical_url(item["url"]), safe=":/?&=%@,;~!-._"),
                          "date": str(date)[:10] if date else "日期待核实"})

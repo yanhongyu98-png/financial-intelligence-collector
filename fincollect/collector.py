@@ -5,6 +5,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from . import store
 from .http import FetchError, RobotsDenied
@@ -28,8 +29,22 @@ def load_config(path):
             raise ValueError("Source IDs must be unique lowercase slugs")
         ids.add(source["id"])
         canonical_url(source["url"])
-        if source["kind"] not in ("feed", "sitemap", "html", "oaktree"):
+        if source["kind"] not in ("feed", "sitemap", "html", "oaktree", "bsky"):
             raise ValueError("Unsupported source kind")
+        if source["kind"] == "bsky":
+            endpoint = urlsplit(source["url"])
+            query = parse_qs(endpoint.query, keep_blank_values=True)
+            if (not re.fullmatch(r"[a-z0-9.-]+", source.get("actor", "")) or
+                    not re.fullmatch(r"did:(plc|web):[a-zA-Z0-9._:%-]+", source.get("actor_did", "")) or
+                    endpoint.scheme != "https" or endpoint.netloc != "public.api.bsky.app" or
+                    endpoint.path != "/xrpc/app.bsky.feed.getAuthorFeed" or
+                    query.get("actor") != [source["actor"]] or
+                    query.get("filter") != ["posts_no_replies"] or
+                    query.get("limit") != ["100"] or set(query) != {"actor", "filter", "limit"} or
+                    source.get("allowed_hosts") != ["bsky.app"]):
+                raise ValueError("Bluesky source requires a verified actor, DID and fixed public API URL")
+        if source.get("content_kind") and source["content_kind"] not in ("speech", "interview", "social_post", "public_remarks"):
+            raise ValueError("Unsupported content_kind")
         for name in ("include_url", "exclude_url"):
             if source.get(name):
                 re.compile(source[name])
@@ -91,6 +106,16 @@ def collect(db, sources, client, enrich=0):
                 result["status"] = "not_modified"
             else:
                 items = parse(response.body, source)
+                if source.get("content_kind"):
+                    for item in items:
+                        item["content_kind"] = source["content_kind"]
+                        item["speaker_scope"] = source.get("speaker_scope", "unverified_from_listing")
+                        item["brief_review_required"] = True
+                        # A deterministic queue hint; only an analyst reading the original
+                        # may decide that a concrete view or forecast merits the brief.
+                        item["brief_candidate"] = bool(re.search(
+                            r"\b(?:inflation|interest rates?|monetary policy|AI|semiconductor|gold|trade|growth|GDP|jobs|employment|NVIDIA)\b|通胀|利率|加息|降息|半导体|黄金",
+                            item["title"] + " " + item["summary"], re.I)) and source.get("person_weight") == "high"
                 if len(items) < source.get("min_items", 1):
                     result["status"] = "empty"
                     result["error"] = "Too few matching items; possible page change or access challenge. Baseline/cache not advanced."
