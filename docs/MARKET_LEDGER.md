@@ -10,6 +10,7 @@
 
 ```bash
 python3 -m fincollect.ledger --db .data/research.sqlite3 assets
+python3 -m fincollect.ledger --db .data/research.sqlite3 fetch-prices
 python3 -m fincollect.ledger --db .data/research.sqlite3 price-csv verified-prices.csv
 python3 -m fincollect.ledger --db .data/research.sqlite3 derive-gold
 python3 -m fincollect.ledger --db .data/research.sqlite3 prices
@@ -21,7 +22,11 @@ python3 -m fincollect.ledger --db .data/research.sqlite3 record-adjusted
 python3 -m fincollect.ledger --db .data/research.sqlite3 context
 ```
 
-`verified-prices.csv` 需要列 `asset,trade_date,close,currency,unit,quote_type,source_url`，可选 `source_asof,supersedes`。一行对应一个资产与交易日；`source_url` 必须是能核对该报价的原始 HTTPS 页面。首次导入后重复执行不会重复计数。发现来源修订价时，写新行并在 `supersedes` 填同资产同日当前记录 ID；旧值保留。价格表不会自动向外部网站取报价，因为尚未验证一个能覆盖全部标的、允许自动访问且口径稳定的公共接口；执行端需供给经核对的 CSV，并在缺价时如实留空。`prices` 会给出已存最新交易日、对上一个**已存交易日**的变化及 `missing`，不能把它误写为今天收盘。
+`fetch-prices` 目前只尝试两个无需密钥、可按 robots 规则访问的公开入口：[Gold API 的 XAU/USD 即时现货](https://gold-api.com/faqs)和[欧洲央行欧元汇率参考价](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)。黄金记录为带 `updatedAt` 的**当日首次运行快照**，不是交易日收盘；USD/CNY 为 ECB 同日 EUR/CNY ÷ EUR/USD 的交叉参考价，不是银行即期成交价。两项来源日期相同才会自动生成人民币/克参考换算值。重复执行不会覆盖当日已有数值；黄金现货日内波动不当作修订，若 ECB 同日参考值变化则报告 `same_day_change_needs_review`，由执行端核实更正。
+
+命令输出 `uncovered_assets`，因为美股、ADR、标普和纳指仍没有已验证的自动行情入口。`status=partial`、返回码2表示价格表仍不完整；访问或解析失败也会逐源列明，全部来源失败返回3。代理环境可加 `--fake-ip-cidr 198.18.0.0/15`，执行端须确认该网段由受信代理控制。已存旧价不能写成今日价。
+
+`verified-prices.csv` 需要列 `asset,trade_date,close,currency,unit,quote_type,source_url`，可选 `source_asof,supersedes`。一行对应一个资产与交易日；`source_url` 必须是能核对该报价的原始 HTTPS 页面。首次导入后重复执行不会重复计数。发现来源修订价时，写新行并在 `supersedes` 填同资产同日当前记录 ID；旧值保留。股票和指数仍需执行端供给经核对的 CSV，并在缺价时如实留空。`prices` 会给出已存最新交易日、对上一个**已存交易日**的变化及 `missing`，不能把它误写为今天收盘。
 
 预测可用原有 `ingest` JSON bundle 追加到 `asset_forecasts`。每条要保留 `id,family_id,forecaster_id,forecaster_name,institution,claim,published_at,target_date,asset,direction,target_price,currency,unit,quote_type,scenario_kind,source_urls`。`scenario_kind` 为 `base_target` 或 `scenario_parameter`；后者另带 `scenario_label`，不会进入主目标价回评或修正。目标日期用 `YYYY-MM-DD`，发布时间用带时区 ISO 时间，价格口径必须和资产注册表一致。修正同一预测家族须用新 ID、更新的发布时间及 `supersedes` 指向上版，旧版不能覆盖、不能重复计样本。原文只说“看好”而没有明确目标价和时点时，不要捏造资产预测。
 

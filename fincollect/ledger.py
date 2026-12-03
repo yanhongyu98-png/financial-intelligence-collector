@@ -183,6 +183,8 @@ def main():
     sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
     sub.add_parser("assess-due", help="Assess matured base targets against stored closes")
     sub.add_parser("derive-gold", help="Convert same-date USD/oz gold and USD/CNY to CNY/g")
+    fetch_prices = sub.add_parser("fetch-prices", help="Fetch attributed public gold spot and ECB FX references")
+    fetch_prices.add_argument("--fake-ip-cidr", action="append", default=[], help="Trusted HTTPS fake-IP DNS pool, 198.18.0.0/15 or a subnet")
     sub.add_parser("record-adjusted", help="Append auditable adjusted-target snapshots")
     csv_import = sub.add_parser("price-csv", help="Import reviewed daily prices with original source URLs")
     csv_import.add_argument("file", type=Path)
@@ -199,8 +201,10 @@ def main():
             result = ingest(db, json.loads(args.bundle.read_text(encoding="utf-8-sig")))
         elif args.command == "stats":
             result = statistics(db)
-        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "consensus", "assess-due", "derive-gold", "record-adjusted", "price-csv"):
+        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "consensus", "assess-due", "derive-gold", "fetch-prices", "record-adjusted", "price-csv"):
             from . import market
+            from . import reference_prices
+            from .http import Client
             result = {
                 "assets": lambda: market.load_assets(),
                 "prices": lambda: market.latest_prices(db),
@@ -209,12 +213,15 @@ def main():
                 "consensus": lambda: market.consensus_targets(db),
                 "assess-due": lambda: market.assess_due(db),
                 "derive-gold": lambda: market.derive_gold(db),
+                "fetch-prices": lambda: reference_prices.fetch_reference_prices(db, client=Client(fake_ip_cidrs=args.fake_ip_cidr)),
                 "record-adjusted": lambda: market.record_adjusted(db),
                 "price-csv": lambda: market.import_price_csv(db, args.file),
             }[args.command]()
         else:
             result = context(db)
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.command == "fetch-prices":
+            raise SystemExit({"complete": 0, "partial": 2, "failed": 3}[result["status"]])
     finally:
         db.close()
 
