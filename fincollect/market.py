@@ -55,10 +55,13 @@ def latest_by_key(db, collection, key):
     return latest
 
 
-def active_forecasts(db):
-    from .ledger import records
+def active_forecasts(db, as_of=None):
+    from .ledger import records, timestamp
+    cutoff = timestamp(as_of) if as_of else None
     latest = {}
     for row in records(db, "asset_forecasts"):
+        if cutoff is not None and timestamp(row["recorded_at"]) > cutoff:
+            continue
         key = (row["forecaster_id"], row["family_id"], row["scenario_kind"], row.get("scenario_label"))
         latest[key] = row
     return list(latest.values())
@@ -188,9 +191,12 @@ def validate_record(db, name, item):
             raise ValueError("Adjustment references missing assessments")
         peers = [(forecast_by_id[assessments[i]["forecast_id"]], assessments[i]) for i in ids]
         if any(f["forecaster_id"] != forecast["forecaster_id"] or f["asset"] != forecast["asset"] or
-               not comparable_horizon(f, forecast) or timestamp(a["assessed_at"]) > timestamp(item["calculated_at"])
+               not comparable_horizon(f, forecast) or timestamp(a["assessed_at"]) > timestamp(item["calculated_at"]) or
+               timestamp(a["recorded_at"]) > timestamp(item["calculated_at"])
                for f, a in peers):
             raise ValueError("Adjustment profile mixes forecasters, assets, horizons or future assessments")
+        if len({f["target_date"] for f, _ in peers}) != len(peers):
+            raise ValueError("Adjustment must use distinct realised target dates")
         bias = sum(a["signed_bias"] for _, a in peers) / len(peers)
         expected = forecast["target_price"] / (1 + bias)
         if abs(item["adjusted_price"] - expected) > expected * 1e-9:
@@ -258,22 +264,40 @@ def forecast_stats(db):
     return sorted(result, key=lambda r: (r["asset"], r["forecaster_id"], r["horizon"], r["cohort"]))
 
 
-def adjusted_targets(db):
-    from .ledger import records
-    assessments = latest_by_key(db, "price_assessments", lambda r: r["forecast_id"])
-    forecasts = {r["id"]: r for r in active_forecasts(db)}
+def adjusted_targets(db, as_of=None):
+    """Use only evidence visible at the calculation time, once per target date."""
+    from .ledger import records, timestamp
+    cutoff = timestamp(as_of) if as_of else datetime.now(timezone.utc)
+    visible = lambda row: timestamp(row["recorded_at"]) <= cutoff
+    assessments = {}
+    for row in records(db, "price_assessments"):
+        if visible(row) and timestamp(row["assessed_at"]) <= cutoff:
+            assessments[row["forecast_id"]] = row
+    forecasts = {r["id"]: r for r in active_forecasts(db, cutoff.isoformat())
+                 if visible(r) and timestamp(r["published_at"]) <= cutoff}
     result = []
     for forecast in forecasts.values():
-        if forecast["scenario_kind"] != "base_target" or forecast["id"] in assessments or day(forecast["target_date"]) < datetime.now(timezone.utc).date():
+        if forecast["scenario_kind"] != "base_target" or forecast["id"] in assessments or day(forecast["target_date"]) < cutoff.date():
             continue
         peers = [(forecasts[pid], a) for pid, a in assessments.items() if pid in forecasts]
-        peers = [(f, a) for f, a in peers if f["forecaster_id"] == forecast["forecaster_id"] and f["asset"] == forecast["asset"] and comparable_horizon(f, forecast)]
+        peers = [(f, a) for f, a in peers if f["forecaster_id"] == forecast["forecaster_id"] and f["asset"] == forecast["asset"]
+                 and day(f["target_date"]) < cutoff.date() and comparable_horizon(f, forecast)]
+        # Several forecast families aimed at the same market close are one
+        # realised outcome, not independent evidence. Match the nearest lead time.
+        by_target_date = {}
+        for old, assessment in peers:
+            key = old["target_date"]
+            prior = by_target_date.get(key)
+            if prior is None or (abs(horizon_days(old) - horizon_days(forecast)), old["published_at"], old["id"]) < \
+                    (abs(horizon_days(prior[0]) - horizon_days(forecast)), prior[0]["published_at"], prior[0]["id"]):
+                by_target_date[key] = (old, assessment)
+        peers = [by_target_date[key] for key in sorted(by_target_date)]
         n = len(peers)
         bias = sum(a["signed_bias"] for _, a in peers) / n if n else None
         mae = sum(a["absolute_percentage_error"] for _, a in peers) / n if n else None
         corrected = forecast["target_price"] / (1 + bias) if n >= 5 and bias is not None and bias > -1 else None
         result.append({"forecast_id": forecast["id"], "forecaster_id": forecast["forecaster_id"], "asset": forecast["asset"],
-                       "target_date": forecast["target_date"], "raw_target": forecast["target_price"],
+                       "target_date": forecast["target_date"], "as_of": cutoff.isoformat(), "raw_target": forecast["target_price"],
                        "adjusted_target": corrected, "illustrative_band": [corrected * (1 - mae), corrected * (1 + mae)] if corrected is not None else None,
                        "mean_signed_bias": bias, "mean_absolute_percentage_error": mae, "resolved_sample_size": n,
                        "historical_backfill_samples": sum(1 for f, _ in peers if date.fromisoformat(f["recorded_at"][:10]) >= day(f["target_date"])),
@@ -283,10 +307,13 @@ def adjusted_targets(db):
     return result
 
 
-def consensus_targets(db):
+def consensus_targets(db, as_of=None):
     """Combine same-date targets only when each included forecaster has a track record."""
-    forecasts = {r["id"]: r for r in active_forecasts(db)}
-    adjusted = {r["forecast_id"]: r for r in adjusted_targets(db)}
+    from .ledger import timestamp
+    cutoff = timestamp(as_of) if as_of else datetime.now(timezone.utc)
+    forecasts = {r["id"]: r for r in active_forecasts(db, cutoff.isoformat())
+                 if timestamp(r["recorded_at"]) <= cutoff and timestamp(r["published_at"]) <= cutoff}
+    adjusted = {r["forecast_id"]: r for r in adjusted_targets(db, cutoff.isoformat())}
     groups = {}
     for forecast in forecasts.values():
         row = adjusted.get(forecast["id"])
@@ -324,7 +351,7 @@ def consensus_targets(db):
         enough = len(eligible) >= 2
         for component in components:
             component["weight"] = component["weight"] / total_weight if enough and component["weight"] is not None and total_weight else None
-        result.append({"asset": key[0], "target_date": key[1], "currency": key[2],
+        result.append({"asset": key[0], "target_date": key[1], "as_of": cutoff.isoformat(), "currency": key[2],
                        "unit": key[3], "quote_type": key[4],
                        "raw_equal_weight_mean": sum(c["raw_target"] for c in components) / len(components),
                        "own_estimate": sum(c["adjusted_target"] * c["weight"] for c in eligible) if enough else None,
