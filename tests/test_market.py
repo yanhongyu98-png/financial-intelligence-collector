@@ -179,6 +179,48 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(a["resolved_sample_size"], 5)
         self.assertLess(a["weight"], b["weight"])
 
+    def test_adjustment_counts_one_realised_close_per_target_date(self):
+        target = self.today - timedelta(days=50)
+        pending = self.forecast("new", self.today + timedelta(days=20),
+                                publication=self.today - timedelta(days=10))
+        duplicates = [self.forecast(f"old-{n}", target, 110) for n in range(5)]
+        ledger.ingest(self.db, {"asset_prices": [self.price("sp500", target, 100)],
+                                "asset_forecasts": duplicates + [pending]})
+        self.assertEqual(market.assess_due(self.db)["assessed"], 5)
+        row = next(r for r in market.adjusted_targets(self.db) if r["forecast_id"] == "new")
+        self.assertEqual(row["resolved_sample_size"], 1)
+        self.assertIsNone(row["adjusted_target"])
+        assessments = ledger.records(self.db, "price_assessments")
+        with self.assertRaisesRegex(ValueError, "distinct realised target dates"):
+            ledger.ingest(self.db, {"adjusted_targets": [{"id": "invalid-duplicate-evidence", "forecast_id": "new",
+                                                         "calculated_at": datetime.now(timezone.utc).isoformat(),
+                                                         "adjusted_price": 100, "assessment_ids": [a["id"] for a in assessments],
+                                                         "source_urls": [URL]}]})
+
+    def test_as_of_excludes_later_assessments_and_revisions(self):
+        target = self.today - timedelta(days=50)
+        pending = self.forecast("new", self.today + timedelta(days=20),
+                                publication=self.today - timedelta(days=10))
+        old = self.forecast("old", target, 110)
+        ledger.ingest(self.db, {"asset_prices": [self.price("sp500", target, 100)],
+                                "asset_forecasts": [old, pending]})
+        before_review = next(r for r in ledger.records(self.db, "asset_forecasts") if r["id"] == "new")["recorded_at"]
+        self.assertEqual(market.adjusted_targets(self.db, before_review)[0]["resolved_sample_size"], 0)
+        market.assess_due(self.db)
+        after_review = ledger.records(self.db, "price_assessments")[0]["recorded_at"]
+        self.assertEqual(market.adjusted_targets(self.db, after_review)[0]["resolved_sample_size"], 1)
+        corrected = self.price("sp500", target, 120, "corrected-old-close")
+        corrected["supersedes"] = f"sp500-{target}"
+        ledger.ingest(self.db, {"asset_prices": [corrected]})
+        market.assess_due(self.db)
+        self.assertAlmostEqual(market.adjusted_targets(self.db, after_review)[0]["mean_signed_bias"], .1)
+        self.assertAlmostEqual(market.adjusted_targets(self.db)[0]["mean_signed_bias"], 110 / 120 - 1)
+        revision = self.forecast("new-revision", self.today + timedelta(days=20), 120,
+                                 publication=self.today - timedelta(days=1), family_id="new", supersedes="new")
+        ledger.ingest(self.db, {"asset_forecasts": [revision]})
+        self.assertEqual(market.consensus_targets(self.db, after_review)[0]["components"][0]["raw_target"], 110)
+        self.assertEqual(market.consensus_targets(self.db)[0]["components"][0]["raw_target"], 120)
+
     def test_csv_import_deduplicates_and_retains_source(self):
         path = Path(self.temp.name) / "prices.csv"
         row = {"asset": "sp500", "trade_date": str(self.today - timedelta(days=1)), "close": "100",

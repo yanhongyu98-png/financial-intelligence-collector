@@ -179,8 +179,10 @@ def main():
     sub.add_parser("assets", help="List configured tracked assets")
     sub.add_parser("prices", help="Latest verified closes and day changes")
     sub.add_parser("forecast-stats", help="Asset forecast error and bias by forecaster")
-    sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
-    sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
+    adjusted_command = sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
+    adjusted_command.add_argument("--as-of", help="Timezone-aware ISO timestamp; use only ledger records visible by this time")
+    consensus_command = sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
+    consensus_command.add_argument("--as-of", help="Timezone-aware ISO timestamp; use only ledger records visible by this time")
     sub.add_parser("assess-due", help="Assess matured base targets against stored closes")
     sub.add_parser("derive-gold", help="Convert same-date USD/oz gold and USD/CNY to CNY/g")
     sub.add_parser("record-adjusted", help="Append auditable adjusted-target snapshots")
@@ -205,8 +207,8 @@ def main():
                 "assets": lambda: market.load_assets(),
                 "prices": lambda: market.latest_prices(db),
                 "forecast-stats": lambda: market.forecast_stats(db),
-                "adjusted": lambda: market.adjusted_targets(db),
-                "consensus": lambda: market.consensus_targets(db),
+                "adjusted": lambda: market.adjusted_targets(db, args.as_of),
+                "consensus": lambda: market.consensus_targets(db, args.as_of),
                 "assess-due": lambda: market.assess_due(db),
                 "derive-gold": lambda: market.derive_gold(db),
                 "record-adjusted": lambda: market.record_adjusted(db),
