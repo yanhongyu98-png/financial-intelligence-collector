@@ -22,6 +22,7 @@
 - JSON、JSONL、Markdown 输出；可选有限数量的文章标题/摘要/发布日期补取。
 - 预测台账保留原始记录，到期再评分；待验证和无法评分的预测不算入命中率，历史回填和前瞻记录分开统计。
 - 索引公开讲话、采访及官网核对过的公开社交账号帖子；全量事件留存，速览仅标待复核的重点候选。
+- 新增日本央行讲话、摩根士丹利策略师播客文字稿索引和黄仁勋官方署名博客；候选记录保存标题入选理由、优先级和原文复核状态。X/Twitter 尚未接通，不把官网新闻当成 X 帖子。
 - 可导入带原文链接的关注资产每日价格，记录具名分析师目标价、到期回评和有样本门槛的历史偏向修正；口径见[公开发言与关注资产台账](docs/MARKET_LEDGER.md)。
 - `fetch-prices` 自动保存公开黄金现货时间点报价与欧洲央行 USD/CNY 交叉参考汇率；设置可选的 `FRED_API_KEY` 与 `ALPHAVANTAGE_API_KEY` 后也尝试标普/纳指及十只美股/ADR 日线。输出每个资产的来源日期、失败状态和未覆盖资产；缺密钥时仍能部分运行。
 - 可按同资产、同目标日汇总机构目标价；历史样本不足时只显示未校正均值，满足门槛后再给偏差修正加权值。公开来源的[标普 500 示例与算法](docs/FORECAST_CONSENSUS.md)说明两者区别。
@@ -104,6 +105,9 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 | `sec-federal-register` | 美国《联邦公报》SEC 规则与通知，官方 API 最新 100 条；不等同于 SEC 新闻稿，发布日期可能晚于 SEC 原始行动 |
 | `bis-research` | BIS / FSI 研究出版物 RSS |
 | `fed-speeches` | 美联储官方讲话 RSS |
+| `boj-speeches` | 日本央行英文 RSS 中的官员讲话页 |
+| `morganstanley-strategists` | 摩根士丹利 Thoughts on the Market 公开播客/文字稿索引 |
+| `nvidia-jensen-author` | 黄仁勋在 NVIDIA 博客的官方署名文章 RSS |
 | `ecb-voices` | 欧洲央行官方公开讲话与采访 RSS |
 | `fed-bluesky` | 美联储官网所列官方 Bluesky 账号公开帖子 |
 
