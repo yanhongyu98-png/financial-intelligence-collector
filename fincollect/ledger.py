@@ -185,8 +185,10 @@ def main():
     sub.add_parser("assets", help="List configured tracked assets")
     sub.add_parser("prices", help="Latest verified closes and day changes")
     sub.add_parser("forecast-stats", help="Asset forecast error and bias by forecaster")
-    sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
-    sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
+    adjusted_command = sub.add_parser("adjusted", help="Bias-corrected pending targets, where samples suffice")
+    adjusted_command.add_argument("--as-of", help="Timezone-aware ISO timestamp; use only ledger records visible by this time")
+    consensus_command = sub.add_parser("consensus", help="Same-date institutional targets and calibrated consensus")
+    consensus_command.add_argument("--as-of", help="Timezone-aware ISO timestamp; use only ledger records visible by this time")
     scan = sub.add_parser("scan-forecast-events", help="Extract attributed S&P target candidates from new collector events")
     scan.add_argument("--collector-db", type=Path, required=True)
     scan.add_argument("--after", type=int, required=True)
@@ -196,6 +198,8 @@ def main():
     sub.add_parser("forecast-candidates", help="Show extracted targets and reviewed status")
     sub.add_parser("assess-due", help="Assess matured base targets against stored closes")
     sub.add_parser("derive-gold", help="Convert same-date USD/oz gold and USD/CNY to CNY/g")
+    fetch_prices = sub.add_parser("fetch-prices", help="Fetch attributed public gold spot and ECB FX references")
+    fetch_prices.add_argument("--fake-ip-cidr", action="append", default=[], help="Trusted HTTPS fake-IP DNS pool, 198.18.0.0/15 or a subnet")
     sub.add_parser("record-adjusted", help="Append auditable adjusted-target snapshots")
     csv_import = sub.add_parser("price-csv", help="Import reviewed daily prices with original source URLs")
     csv_import.add_argument("file", type=Path)
@@ -212,20 +216,23 @@ def main():
             result = ingest(db, json.loads(args.bundle.read_text(encoding="utf-8-sig")))
         elif args.command == "stats":
             result = statistics(db)
-        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "consensus", "scan-forecast-events", "forecast-candidates", "assess-due", "derive-gold", "record-adjusted", "price-csv"):
+        elif args.command in ("assets", "prices", "forecast-stats", "adjusted", "consensus", "scan-forecast-events", "forecast-candidates", "assess-due", "derive-gold", "fetch-prices", "record-adjusted", "price-csv"):
             from . import market
             from . import forecast_discovery
+            from . import reference_prices
+            from .http import Client
             result = {
                 "assets": lambda: market.load_assets(),
                 "prices": lambda: market.latest_prices(db),
                 "forecast-stats": lambda: market.forecast_stats(db),
-                "adjusted": lambda: market.adjusted_targets(db),
-                "consensus": lambda: market.consensus_targets(db),
+                "adjusted": lambda: market.adjusted_targets(db, args.as_of),
+                "consensus": lambda: market.consensus_targets(db, args.as_of),
                 "scan-forecast-events": lambda: forecast_discovery.scan_events(db, args.collector_db, after=args.after,
                     until=args.until, limit=args.limit, fake_ip_cidrs=args.fake_ip_cidr),
                 "forecast-candidates": lambda: forecast_discovery.candidate_queue(db),
                 "assess-due": lambda: market.assess_due(db),
                 "derive-gold": lambda: market.derive_gold(db),
+                "fetch-prices": lambda: reference_prices.fetch_reference_prices(db, client=Client(fake_ip_cidrs=args.fake_ip_cidr)),
                 "record-adjusted": lambda: market.record_adjusted(db),
                 "price-csv": lambda: market.import_price_csv(db, args.file),
             }[args.command]()
@@ -234,6 +241,8 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if args.command == "scan-forecast-events" and result["status"] == "partial":
             raise SystemExit(2)
+        if args.command == "fetch-prices":
+            raise SystemExit({"complete": 0, "partial": 2, "failed": 3}[result["status"]])
     finally:
         db.close()
 

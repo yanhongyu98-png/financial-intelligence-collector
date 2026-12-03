@@ -67,7 +67,15 @@
 - [恢复数据库后复跑](https://github.com/yanhongyu98-png/financial-intelligence-collector/actions/runs/46412594399)：成功恢复上一轮artifact，baseline/new/updated均为0；下载检查数据库含2次运行、295条来源记录，SQLite quick_check为ok。JSON、JSONL、Markdown报告及SQLite快照均已上传artifact。
 - 两次采集的业务状态均为partial，因为SEC未接通；工作流绿色表示成功保存部分结果，不表示全部来源可用。
 
+## 可选行情接口（2026-12-03）
+
+- `fetch-prices` 新增 FRED 标普/纳指日收盘指数与 Alpha Vantage 十只股票/ADR 日线接口，分别仅在执行端设置 `FRED_API_KEY` 和 `ALPHAVANTAGE_API_KEY` 时调用；原有无密钥黄金与 ECB 汇率路径保持可用。
+- `python -m unittest discover -s tests -v`：96 项通过，包括密钥接口解析、日期/代码核对、重复运行、单源失败与密钥不进入输出/台账。
+- 在本机使用现有 HTTP Client 对两个 API 路径执行 robots 检查：均允许。未使用真实 API key 获取生产股票或指数报价，因此首个带密钥运行仍需核对源日期、报价口径和限流状态；不能把模拟测试数值写成真实价格。
+
 ## 尚未验证或启用
+
+2026-12-03 人物入口隔离试跑：日本央行讲话源从当前英文 RSS 匹配1条；黄仁勋官方署名 RSS 匹配10条；摩根士丹利播客/文字稿索引首次 TLS 链验证失败，重试同一官方页面成功并匹配163条。这些均为新试跑库的 `baseline`，不代表今天新发表。摩根士丹利列表页没有可靠发布日期；对163条标题按本次最终筛选规则离线重筛，12条为高关注候选，仍须逐条读原文。TLS 偶发问题尚未定位，不能宣称该源每次稳定成功。
 
 - GitHub定时开关ENABLE_SCHEDULE尚未设置；以上两次为手动触发的真实云端验证。日本时间08:00的定时配置已具备，按部署说明启用后不依赖个人电脑开机，但开始时间可能延迟。
 - 未接入云端中文分析或消息推送；采集结果供下游审查使用。已有本机晨报流程没有迁移或停用。

@@ -4,7 +4,7 @@ Python 3.11+，运行时无第三方依赖、无模型 API key。代码维护者
 
 **用户阅读偏好见 [REPORT_STYLE.md](REPORT_STYLE.md)：先给对具体对象偏利好/偏利空的判断，再解释传导、受益/受损行业与改判条件；每条只用简短的机构来源链接，正文不附运行日志或来源清单。** 分析输入使用完整 JSON/JSONL；`report.md` 与可离线打开的 `report.html` 是最多20条的简洁速览，不能拿其展示条数当作采集总数。衍生分析由下游 AI 在核对原文后完成，采集器本身不会自动给出投资结论。
 
-公开发言/社交来源及价格预测台账新增接口见 [MARKET_LEDGER.md](MARKET_LEDGER.md)。公开帖的 `brief_candidate` 只是检索提示，`brief_review_required=true` 表示仍需读原文；不能直接写成晨报结论。研究台账新增 `assets`、`price-csv`、`prices`、`assess-due`、`forecast-stats`、`adjusted` 等命令，数据与采集数据库分开持久保存。执行端负责提供经核实的行情 CSV；目前没有自动行情下载器，缺价时应写明缺口。
+公开发言/社交来源及价格预测台账新增接口见 [MARKET_LEDGER.md](MARKET_LEDGER.md)。公开帖的 `brief_candidate` 只是检索提示，`brief_review_required=true` 表示仍需读原文；不能直接写成晨报结论。研究台账新增 `assets`、`fetch-prices`、`price-csv`、`prices`、`assess-due`、`forecast-stats`、`adjusted` 等命令，数据与采集数据库分开持久保存。`fetch-prices` 无密钥时获取黄金现货快照和 ECB 汇率参考值；执行端可选设置 `FRED_API_KEY` 和 `ALPHAVANTAGE_API_KEY` 补指数及股票日线。看输出中的 `source_date` 与 `uncovered_assets`；缺价时应写明缺口。
 
 ## 路径与返回码
 
