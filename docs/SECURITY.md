@@ -4,6 +4,7 @@
 
 - 仅对 `config/sources.json` 指定的公开 HTTP(S) 来源和其 `robots.txt` 发 GET 请求。
 - `--enrich N` 额外访问最多 N 个已发现且通过来源域名过滤的文章 URL。
+- 研究台账的 `scan-forecast-events` 可从明确指定的现有采集库读取一页事件；仅对当前受信来源配置允许的新增/更新 HTTPS 网页额外 GET，最多20篇，仍执行相同的robots、TLS、地址及正文大小限制。提取结果只进入待复核候选表，不自动当作正式预测。
 - 每个请求发送 User-Agent；增量请求可能发送源站返回的 ETag、Last-Modified 条件头。
 - 不登录机构网站，不读取浏览器 cookie，不读取账号密码，不调用模型 API，不发送邮件/消息，无遥测。
 - 网络地址先检查是否为公网地址，拒绝显式用户名/密码 URL、私网和回环地址、跨域重定向及 HTTPS 降级。

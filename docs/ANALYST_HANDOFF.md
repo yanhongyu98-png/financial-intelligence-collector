@@ -53,6 +53,8 @@
 
 只收录具有原文期限和可提前固定判据的预测。模糊观点存情报/趋势，不人为编期限。数字预测的 forecast_value、units、容差依据和误差可附加在 payload；当前统计工具提供方向/判据通过率，不自动计算统一数值误差排名。
 
+公开网页可先通过 [`scan-forecast-events`](FORECAST_CANDIDATES.md) 自动提取明确的标普 500 点位目标，进入 `forecast_candidates` 待复核队列。候选的 `proposed_target_price`、`evidence_excerpt`、事件号和原文链接只是核对线索，不能直接写入机构共识或准确率。核实讲话人、发表日、目标日、价格口径和基础情景后，在同一个 bundle 中写正式 `asset_forecasts` 及其 `forecast_candidate_reviews` 接受记录；不符合者写拒绝或待补证据的复核记录。
+
 期限未到不评分；待验证/无法评分不进入命中率分母。原预测不得覆盖；同一机构同一 prediction_family_id 只能作为一次独立预测，修正内容存 intelligence 并关联原id。历史回填与前瞻样本分开，少于30条注明样本不足，不强排机构名次。
 
 ## 晨报交付
