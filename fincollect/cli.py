@@ -38,6 +38,17 @@ def main(argv=None):
     events.add_argument("--after", type=int, default=0, help="Exclusive event ID cursor")
     events.add_argument("--until", type=int, help="Inclusive upper cursor, e.g. event_cursor from health")
     events.add_argument("--limit", type=int, help="Maximum JSONL records per page (1..10000); omitted exports all")
+    brief_queue = sub.add_parser("brief-queue", help="Page only new/updated high-attention remarks with review state")
+    brief_queue.add_argument("--after", type=int, default=0)
+    brief_queue.add_argument("--until", type=int)
+    brief_queue.add_argument("--limit", type=int, default=100)
+    brief_queue.add_argument("--status", choices=("pending", "approved", "rejected", "all"), default="pending")
+    brief_review = sub.add_parser("brief-review", help="Append an original-page inclusion review")
+    brief_review.add_argument("--event-id", type=int, required=True)
+    brief_review.add_argument("--decision", choices=("approved", "rejected"), required=True)
+    brief_review.add_argument("--reason", required=True)
+    brief_review.add_argument("--original-url", required=True)
+    brief_review.add_argument("--reviewer", required=True)
     check = sub.add_parser("health", help="Inspect source failures, overdue checks and the event cursor; offline")
     check.add_argument("--stale-hours", type=float, default=36, help="Hours since last successful check (0 < N <= 8760)")
     backup = sub.add_parser("backup", help="Create a verified SQLite snapshot without overwriting files")
@@ -58,6 +69,22 @@ def main(argv=None):
         if args.command in ("backup", "restore"):
             with locked(args.db):
                 result = snapshot(args.db, args.out) if args.command == "backup" else snapshot(args.backup_file, args.db)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "brief-review":
+            from . import brief_review as review_log
+            if not Path(args.db).is_file():
+                raise ValueError("Cannot review without an existing collector database")
+            with locked(args.db):
+                inspected = store.open_existing(args.db)
+                inspected.close()
+                db = store.connect(args.db)
+                try:
+                    result = review_log.record(db, event_id=args.event_id, decision=args.decision,
+                                               reason=args.reason, original_url=args.original_url,
+                                               reviewer=args.reviewer)
+                finally:
+                    db.close()
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         if args.command == "collect":
@@ -114,6 +141,12 @@ def main(argv=None):
                 query = "SELECT * FROM discovery_events WHERE event_id > ? AND event_id <= ? ORDER BY event_id LIMIT ?"
                 for row in db.execute(query, (args.after, upper, args.limit if args.limit is not None else -1)):
                     print(json.dumps({**json.loads(row["payload"]), "event_id": row["event_id"], "run_id": row["run_id"]}, ensure_ascii=False))
+                return 0
+            if args.command == "brief-queue":
+                from . import brief_review as review_log
+                result = review_log.queue(db, after=args.after, until=args.until,
+                                          limit=args.limit, status=args.status)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
                 return 0
             report = store.latest_run(db)
             if not report:
