@@ -105,6 +105,8 @@ python3 -m fincollect events --after 0 --until 123 --limit 500
 
 事件保留原始列表元数据。可选 `--enrich` 的文章元数据位于对应运行的 `report.json`，不写回原始事件或列表指纹；下游需要时按原文链接再次核实。`baseline` 不等于今日新闻，`new` 不保证今天发布，`updated` 不保证正文变化。同一 URL 的不同来源记录不能算作多份独立证据。
 
+研究端若需自动发现明确目标价，可在单独的持久研究库执行 [`scan-forecast-events`](FORECAST_CANDIDATES.md)，按采集事件的 `after`/`until` 游标只处理新增和更新的受信 HTTPS 原文。候选只入待复核表，正式预测仍以核对后的原文日期、目标日、讲话人和情景为准。该命令自己返回 `next_after`；有页面失败时保持旧游标并以返回码2报告，不要把采集消费游标直接替换成它的值。
+
 ## 备份与恢复
 
 ```bash
