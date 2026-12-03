@@ -2,7 +2,7 @@
 
 仓库：[yanhongyu98-png/financial-intelligence-collector](https://github.com/yanhongyu98-png/financial-intelligence-collector)（公开可读；推送修改需要授权）。
 
-可在 Linux / Windows 上运行的金融研究资料采集工具，Python 3.11+，**运行时只用标准库，无需账号、API 密钥或模型服务**。
+可在 Linux / Windows 上运行的金融研究资料采集工具，Python 3.11+，**运行时只用标准库，无需模型服务**。基础采集与黄金/汇率参考价无需账号或密钥；股票和指数日线可选用执行端自行配置的数据服务密钥。
 
 本工具负责发现、留存和导出公开资料索引。分析者读取输出、检查原文后，再形成晨报、机构共识和影响评分。仓库附带可单独使用的机构预测台账。
 
@@ -23,6 +23,7 @@
 - 预测台账保留原始记录，到期再评分；待验证和无法评分的预测不算入命中率，历史回填和前瞻记录分开统计。
 - 索引公开讲话、采访及官网核对过的公开社交账号帖子；全量事件留存，速览仅标待复核的重点候选。
 - 可导入带原文链接的关注资产每日价格，记录具名分析师目标价、到期回评和有样本门槛的历史偏向修正；口径见[公开发言与关注资产台账](docs/MARKET_LEDGER.md)。
+- `fetch-prices` 自动保存公开黄金现货时间点报价与欧洲央行 USD/CNY 交叉参考汇率；设置可选的 `FRED_API_KEY` 与 `ALPHAVANTAGE_API_KEY` 后也尝试标普/纳指及十只美股/ADR 日线。输出每个资产的来源日期、失败状态和未覆盖资产；缺密钥时仍能部分运行。
 - 可按同资产、同目标日汇总机构目标价；历史样本不足时只显示未校正均值，满足门槛后再给偏差修正加权值。公开来源的[标普 500 示例与算法](docs/FORECAST_CONSENSUS.md)说明两者区别。
 - 可按指定时间重建当时已入库的目标价证据，并避免同一目标日重复计入校正样本；[算法可信度研究](docs/FORECAST_METHOD_RESEARCH.md)列明样本外回测要求和当前限制。
 
@@ -106,7 +107,7 @@ python3 -m fincollect --db .data/restored.sqlite3 restore --from .data/backups/c
 | `ecb-voices` | 欧洲央行官方公开讲话与采访 RSS |
 | `fed-bluesky` | 美联储官网所列官方 Bluesky 账号公开帖子 |
 
-来源配置在 [`config/sources.json`](config/sources.json)。SEC 官网若拒绝自动访问，`sec-press` 仍明确显示失败；《联邦公报》只补充监管文件索引，不能填补新闻稿覆盖。这些入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。价格表目前需要执行端提供经核实的 CSV，**不会自动下载全市场行情**；缺价不以旧值充当今天价格。
+来源配置在 [`config/sources.json`](config/sources.json)。SEC 官网若拒绝自动访问，`sec-press` 仍明确显示失败；《联邦公报》只补充监管文件索引，不能填补新闻稿覆盖。这些入口不是原方案全部机构的完整覆盖，后续可以逐项增加，不把未接通机构宣称为已接通。`fetch-prices` 的基础来源无需密钥；可选密钥能补标普、纳指和十只股票/ADR 的每日收盘价，具体配置和口径见[市场台账说明](docs/MARKET_LEDGER.md)。缺价不以旧值充当今天价格。
 
 本站地图标题可能从 URL 推断（`title_source=url_slug`），`modified_at` 是修改时间，不是发布日期。没有可靠发布日期时 `published_at=null`，不使用首次发现时间代替。
 
