@@ -116,15 +116,12 @@ def collect(db, sources, client, enrich=0):
             else:
                 items = parse(response.body, source)
                 if source.get("content_kind"):
+                    from .screening import screen
                     for item in items:
                         item["content_kind"] = source["content_kind"]
                         item["speaker_scope"] = source.get("speaker_scope", "unverified_from_listing")
-                        item["brief_review_required"] = True
-                        # A deterministic queue hint; only an analyst reading the original
-                        # may decide that a concrete view or forecast merits the brief.
-                        item["brief_candidate"] = bool(re.search(
-                            r"\b(?:inflation|interest rates?|monetary policy|AI|semiconductor|gold|trade|growth|GDP|jobs|employment|NVIDIA)\b|通胀|利率|加息|降息|半导体|黄金",
-                            item["title"] + " " + item["summary"], re.I)) and source.get("person_weight") == "high"
+                        # Title-level queue hint; a human must verify original context.
+                        item.update(screen(item, source))
                 if len(items) < source.get("min_items", 1):
                     result["status"] = "empty"
                     result["error"] = "Too few matching items; possible page change or access challenge. Baseline/cache not advanced."
