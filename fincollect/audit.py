@@ -42,6 +42,7 @@ def audit(collector_path, research_path, sources, at=None):
     collector_path, research_path = Path(collector_path).resolve(), Path(research_path).resolve()
     collector = store.open_existing(collector_path)
     try:
+        from .brief_review import summary as brief_review_summary
         collector_health = health(collector, sources, at=at)
         latest = store.latest_run(collector)
         attention = [{"source_id": row["source_id"], "last_status": row["last_status"],
@@ -52,6 +53,7 @@ def audit(collector_path, research_path, sources, at=None):
             "stored_source_items": collector.execute("SELECT COUNT(*) FROM source_items").fetchone()[0],
             "item_versions": collector.execute("SELECT COUNT(*) FROM item_versions").fetchone()[0],
             "event_cursor": collector_health["event_cursor"],
+            "brief_reviews": brief_review_summary(collector),
             "latest_run": {"finished_at": latest.get("finished_at"), "status": latest["status"],
                            "counts": latest["counts"]} if latest else None,
             "configured_sources": len(sources),

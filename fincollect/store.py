@@ -28,6 +28,13 @@ def connect(path):
             run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT NOT NULL, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS discovery_events (
             event_id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS brief_reviews (
+            review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id INTEGER NOT NULL REFERENCES discovery_events(event_id),
+            reviewed_at TEXT NOT NULL, reviewer TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+            reason TEXT NOT NULL, original_url TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_brief_reviews_event ON brief_reviews(event_id, review_id);
     """)
     return db
 

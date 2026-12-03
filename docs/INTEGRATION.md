@@ -6,6 +6,8 @@ Python 3.11+，运行时无第三方依赖、无模型 API key。代码维护者
 
 公开发言/社交来源及价格预测台账新增接口见 [MARKET_LEDGER.md](MARKET_LEDGER.md)。公开帖的 `brief_candidate` 只是检索提示，`brief_review_required=true` 表示仍需读原文；不能直接写成晨报结论。研究台账新增 `assets`、`fetch-prices`、`price-csv`、`prices`、`assess-due`、`forecast-stats`、`adjusted` 等命令，数据与采集数据库分开持久保存。`fetch-prices` 无密钥时获取黄金现货快照和 ECB 汇率参考值；执行端可选设置 `FRED_API_KEY` 和 `ALPHAVANTAGE_API_KEY` 补指数及股票日线。看输出中的 `source_date` 与 `uncovered_assets`；缺价时应写明缺口。
 
+发言重点可用 `brief-queue --after CURSOR --limit 100` 获取带入选理由和复核状态的增量候选，再读取原文，用 `brief-review` 追加 `approved` 或 `rejected` 及理由；命令示例见[市场台账说明](MARKET_LEDGER.md#重点候选原文复核)。此复核不自动生成预测，也不改变原始 `events` 事件游标。
+
 ## 路径与返回码
 
 在仓库根目录执行，或显式提供配置和数据库绝对路径。全局参数 `--config`、`--db` 放在子命令前；Windows 的 `python3` 可替换为 `python`。

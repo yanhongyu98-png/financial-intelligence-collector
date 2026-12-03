@@ -4,6 +4,12 @@
 
 关注资产表见 [`config/assets.json`](../config/assets.json)，包括标普 500、纳斯达克综合、英伟达和另外九只美国上市股票/ADR、美元/盎司现货黄金、美元/人民币汇率、折算人民币/克现货黄金。台积电和 ASML 使用**美股 ADR**口径。股票是未复权收盘价；指数是指数点位；现货金及汇率使用明确的参考报价。不同报价口径不能互相比涨跌。人民币/克黄金只是同日 XAU/USD × USD/CNY ÷ 31.1034768 的换算值，**不是国内零售金价**。
 
+## 重点候选原文复核
+
+`python3 -m fincollect --db .data/collector.sqlite3 brief-queue --after 0 --limit 100` 只列**新增或更新**且标题筛选为高关注的公开发言；首次基线与未入选条目不会出现在队列。每条保留来源、原文链接、入选理由和最新复核状态。输出 `next_after` 用于下一页；默认只列 `pending`，加 `--status approved|rejected|all` 可核对已复核记录。所有发现事件仍完整保存在原事件流。
+
+阅读原文后，执行端可运行 `brief-review --event-id 123 --decision approved --reason "原文涉及具体政策路径" --original-url "https://机构原文链接" --reviewer analyst-id`；`rejected` 表示排除本次简报。原文链接必须与事件一致，理由和复核人必填。复核是追加记录，纠正决定也追加新记录，原决定不被覆盖；SQLite 原库及备份需要持续保存。`approved` 只表示可以纳入简报候选，**不表示讲话中的目标价格和期限已进入正式预测台账**；预测仍须走[预测候选流程](FORECAST_CANDIDATES.md)的单独核实。
+
 ## 日常调用
 
 所有命令从仓库根目录运行，数据库路径应指向一个持续保存的文件。以下命令只演示协议，示例 CSV 里的数值不能当真实行情使用。
